@@ -79,9 +79,10 @@
     Object.freeze({
       id: 2,
       title: 'Wandering Glyphs',
-      summary: 'Moving glyphs · introduces Sun Lock (Q)',
-      duration: 95,
-      parSeconds: 55,
+      summary: '2 mirrors, 3 horizontally moving glyphs · Sun Lock (Q)',
+      duration: 60,
+      parSeconds: 25,
+      skyPreset: 'morning',
       chargeRate: GLYPH_CHARGE_PER_BEAM,
       decayRate: 0,
       sunArc: Object.freeze({ startX: 220, endX: 1060, apexY: 118, horizonDrop: 72 }),
@@ -90,12 +91,13 @@
       eclipse: Object.freeze({ enabled: false, startFrac: 0.5, peakFrac: 0.7, endFrac: 0.9, minLight: 1 }),
       charms: Object.freeze(['sunLock']),
       mirrors: Object.freeze([
-        Object.freeze({ x: 400, y: 526, initialNormalDeg: -96 }),
-        Object.freeze({ x: 880, y: 526, initialNormalDeg: -84 })
+        Object.freeze({ x: 380, y: 524, initialNormalDeg: -96 }),
+        Object.freeze({ x: 900, y: 524, initialNormalDeg: -84 })
       ]),
       glyphs: Object.freeze([
-        Object.freeze({ x: 350, y: 325, radius: GLYPH_RADIUS, ampX: 85, ampY: 26, speed: 0.72, phase: 0.2, symbol: 'ankh' }),
-        Object.freeze({ x: 930, y: 325, radius: GLYPH_RADIUS, ampX: 85, ampY: 26, speed: 0.65, phase: 2.1, symbol: 'lotus' })
+        Object.freeze({ x: 265, y: 225, radius: GLYPH_RADIUS, ampX: 85, ampY: 0, speed: 0.78, phase: 0.0, symbol: 'ankh' }),
+        Object.freeze({ x: 640, y: 255, radius: GLYPH_RADIUS, ampX: 110, ampY: 0, speed: 0.68, phase: 1.8, symbol: 'sun' }),
+        Object.freeze({ x: 1015, y: 225, radius: GLYPH_RADIUS, ampX: 85, ampY: 0, speed: 0.74, phase: 3.4, symbol: 'lotus' })
       ])
     }),
     Object.freeze({
@@ -1500,14 +1502,22 @@
 
   /* ----------------------- Canvas Rendering ----------------------- */
 
-  function drawSky(pal, sunX, sunY, eclipseFactor, sunProgress = 0.5) {
+  function drawSky(pal, sunX, sunY, eclipseFactor, sunProgress = 0.5, skyPreset = 'default') {
     const t = state.menuElapsed + state.runtime.timeElapsed;
     // Daylight factor is highest near midday (sunProgress ~ 0.5), dimmer at dawn/sunset.
     const dayArc = Math.sin(clamp(sunProgress, 0, 1) * Math.PI);
     const twilight = clamp(1 - dayArc * 0.92 + eclipseFactor * 0.85, 0, 1);
+    const isBrightMorning = skyPreset === 'morning';
 
     const sky = ctx.createLinearGradient(0, 0, 0, 520);
-    if (state.theme === 'dark') {
+    if (isBrightMorning) {
+      // Crisp bright morning sky: cerulean upper sky warming into golden sunrise horizon.
+      sky.addColorStop(0.0, lerpColor('#3f7fc4', '#2c5b96', twilight * 0.45));
+      sky.addColorStop(0.28, lerpColor('#78b4e3', '#5f8fc0', twilight * 0.45));
+      sky.addColorStop(0.58, lerpColor('#cbe3ef', '#b8b7b4', twilight * 0.4));
+      sky.addColorStop(0.82, lerpColor('#ffe7a8', '#f5c77e', twilight * 0.45));
+      sky.addColorStop(1.0, lerpColor('#fff2c4', '#f2ba68', twilight * 0.45));
+    } else if (state.theme === 'dark') {
       sky.addColorStop(0.0, lerpColor('#242f52', '#101222', twilight));
       sky.addColorStop(0.28, lerpColor('#634138', '#2a1d32', twilight * 0.8));
       sky.addColorStop(0.56, lerpColor('#d1823c', '#8f472e', twilight * 0.72));
@@ -1529,8 +1539,12 @@
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     }
 
-    // Twinkling stars (prominent in dark theme, dawn/dusk, and during eclipse).
-    const baseStarAlpha = state.theme === 'dark' ? 0.34 + twilight * 0.58 : 0.08 + eclipseFactor * 0.72 + twilight * 0.16;
+    // Twinkling stars (prominent in dark theme, dawn/dusk, and during eclipse; faint in bright morning).
+    const baseStarAlpha = isBrightMorning
+      ? 0.05 + eclipseFactor * 0.6
+      : state.theme === 'dark'
+        ? 0.34 + twilight * 0.58
+        : 0.08 + eclipseFactor * 0.72 + twilight * 0.16;
     if (baseStarAlpha > 0.04) {
       ctx.save();
       for (const s of STARS) {
@@ -3128,14 +3142,14 @@
         return rec && rec.completed;
       }).length;
       const menuCrystal = clamp(0.18 + (cleared / LEVELS.length) * 0.82, 0.18, 1);
-      drawSky(pal, sunX, sunY, level.eclipse.enabled ? 0.55 : 0, sunProgress);
+      drawSky(pal, sunX, sunY, level.eclipse.enabled ? 0.55 : 0, sunProgress, level.skyPreset);
       drawStaticLayer(pal, state.theme);
       drawDynamicTempleAndPool(sunX, menuCrystal * 0.55);
       drawHeartCrystal(menuCrystal, [], 0);
       drawMenuOverlay(pal);
     } else {
       const crystalGlow = clamp(rt.heartCharge * 0.7 + (rt.awakenedCount / Math.max(1, rt.glyphs.length)) * 0.3, 0, 1);
-      drawSky(pal, rt.sun.x, rt.sun.y, rt.sun.eclipseFactor, rt.sun.progress);
+      drawSky(pal, rt.sun.x, rt.sun.y, rt.sun.eclipseFactor, rt.sun.progress, level.skyPreset);
       drawSolarArcGuide(rt);
       drawStaticLayer(pal, state.theme);
       drawDynamicTempleAndPool(rt.sun.x, crystalGlow);
@@ -3283,6 +3297,8 @@
       ripplesCount: state.runtime.ripples.length,
       sparksCount: state.runtime.sparks.length,
       glyphStates: state.runtime.glyphs.map((g) => ({
+        x: g.x,
+        y: g.y,
         charge: g.charge,
         awakened: g.awakened,
         litBeams: g.litBeams
