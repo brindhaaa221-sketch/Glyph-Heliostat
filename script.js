@@ -18,6 +18,7 @@
   const GLYPH_RADIUS = 36;
   const GLYPH_CHARGE_MAX = 100;
   const GLYPH_CHARGE_PER_BEAM = 20;
+  const WIN_HOLD_SECONDS = 0.6;
 
   const GAME_TITLE = 'GLYPH HELIOSTAT';
   const GAME_SUBTITLE = 'Catch the sun in your mission, wake glyph stones before the eclipse';
@@ -55,8 +56,8 @@
       id: 1,
       title: 'First Light',
       summary: '2 mirrors, 2 stationary glyphs at dawn',
-      duration: 90,
-      parSeconds: 45,
+      duration: 60,
+      parSeconds: 35,
       chargeRate: GLYPH_CHARGE_PER_BEAM,
       decayRate: 0,
       sunArc: Object.freeze({ startX: 250, endX: 1030, apexY: 122, horizonDrop: 58 }),
@@ -501,9 +502,12 @@
       hoverPoint: null,
       totalCharge: 0,
       awakenedCount: 0,
+      allAwakenedHoldTime: 0,
       heartCharge: 0,
       score: 0,
       stars: 0,
+      loseReason: '',
+      loseDetail: '',
       isFinalVictory: false
     };
   }
@@ -725,15 +729,19 @@
         ui.outcomeNextBtn.innerHTML = `<span class="btn-label">${nextLabel}</span><kbd>Enter</kbd>`;
       }
     } else {
-      ui.outcomeTitle.textContent = 'The Sun Has Set';
-      ui.outcomeBadge.textContent = 'LOSE';
+      const reason = rt.loseReason || (level.eclipse.enabled ? 'Eclipse' : 'Sunset');
+      ui.outcomeTitle.textContent = reason === 'Eclipse'
+        ? 'Lost to the Eclipse'
+        : 'Lost at Sunset';
+      ui.outcomeBadge.textContent = `LOSE · ${reason.toUpperCase()}`;
       ui.outcomeBadge.classList.add('outcome-badge--lose');
       ui.outcomeStars.textContent = '☆☆☆';
-      ui.outcomeSubtitle.textContent = `${rt.awakenedCount} of ${rt.glyphs.length} glyphstones awakened in ${level.title}.`;
+      ui.outcomeSubtitle.textContent = rt.loseDetail ||
+        `${rt.awakenedCount} of ${rt.glyphs.length} glyphstones awakened in ${level.title}.`;
       ui.outcomeMetrics.innerHTML =
+        `<div class="metric-box"><span class="metric-box__label">Reason</span><span class="metric-box__value">${reason}</span></div>` +
         `<div class="metric-box"><span class="metric-box__label">Charge</span><span class="metric-box__value">${Math.round(rt.totalCharge * 100)}%</span></div>` +
         `<div class="metric-box"><span class="metric-box__label">Awakened</span><span class="metric-box__value">${rt.awakenedCount} / ${rt.glyphs.length}</span></div>` +
-        `<div class="metric-box"><span class="metric-box__label">Par</span><span class="metric-box__value">${level.parSeconds}s</span></div>` +
         `<div class="metric-box"><span class="metric-box__label">Time Left</span><span class="metric-box__value">0.0s</span></div>`;
       if (ui.outcomeNextBtn) {
         ui.outcomeNextBtn.innerHTML = `<span class="btn-label">Retry</span><kbd>Enter</kbd>`;
@@ -825,8 +833,17 @@
     updateStatusUI();
   }
 
-  function enterLoseState() {
+  function enterLoseState(reason, detail) {
+    const level = LEVELS[state.runtime.chapterIndex];
+    const resolvedReason = reason || (level.eclipse.enabled ? 'Eclipse' : 'Sunset');
+    const resolvedDetail = detail || (
+      resolvedReason === 'Eclipse'
+        ? `The eclipse darkened ${level.title} (${state.runtime.awakenedCount}/${state.runtime.glyphs.length} glyphstones awakened).`
+        : `The sun set on ${level.title} before all glyphstones awakened (${state.runtime.awakenedCount}/${state.runtime.glyphs.length} awakened).`
+    );
     state.runtime.timeLeft = 0;
+    state.runtime.loseReason = resolvedReason;
+    state.runtime.loseDetail = resolvedDetail;
     state.mode = STATES.LOSE;
     state.paused = false;
     state.keysHeld.clear();
@@ -1241,9 +1258,16 @@
     }
 
     if (awakened === rt.glyphs.length && rt.glyphs.length > 0) {
-      enterResultState();
-    } else if (rt.timeLeft <= 0) {
-      enterLoseState();
+      rt.allAwakenedHoldTime += dt;
+      if (rt.allAwakenedHoldTime >= WIN_HOLD_SECONDS) {
+        enterResultState();
+      }
+    } else {
+      rt.allAwakenedHoldTime = 0;
+      if (rt.timeLeft <= 0) {
+        const reason = level.eclipse.enabled ? 'Eclipse' : 'Sunset';
+        enterLoseState(reason);
+      }
     }
   }
 
@@ -2462,15 +2486,26 @@
     const r = g.radius; // 36px carved stone medallion
 
     // Radiant halo when lit or awakened.
+    const frac = clamp(g.charge / GLYPH_CHARGE_MAX, 0, 1);
     if (g.lit || g.awakened) {
-      const halo = ctx.createRadialGradient(g.x, g.y, r * 0.32, g.x, g.y, r * 2.25);
-      halo.addColorStop(0, g.awakened ? 'rgba(255, 244, 182, 0.78)' : 'rgba(124, 230, 215, 0.62)');
-      halo.addColorStop(0.55, g.awakened ? 'rgba(223, 162, 71, 0.24)' : 'rgba(124, 230, 215, 0.18)');
-      halo.addColorStop(1, 'rgba(124, 230, 215, 0)');
+      const haloR = r * (g.awakened ? 2.45 : 2.1) + (g.wakeFlash || 0) * 34;
+      const halo = ctx.createRadialGradient(g.x, g.y, r * 0.32, g.x, g.y, haloR);
+      halo.addColorStop(0, g.awakened ? `rgba(255, 240, 152, ${0.84 + (g.wakeFlash || 0) * 0.16})` : 'rgba(124, 230, 215, 0.62)');
+      halo.addColorStop(0.55, g.awakened ? 'rgba(223, 162, 52, 0.34)' : 'rgba(124, 230, 215, 0.18)');
+      halo.addColorStop(1, 'rgba(223, 162, 52, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(g.x, g.y, r * 2.25, 0, Math.PI * 2);
+      ctx.arc(g.x, g.y, haloR, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Wake flash ring blooming outward right after hitting 100%.
+    if (g.wakeFlash > 0.02) {
+      ctx.strokeStyle = `rgba(255, 248, 200, ${g.wakeFlash * 0.9})`;
+      ctx.lineWidth = 4 * g.wakeFlash;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, r + 10 + (1 - g.wakeFlash) * 48, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     // Drop shadow grounding the stone visually.
@@ -2479,12 +2514,12 @@
     ctx.arc(g.x + 2, g.y + 4, r + 1, 0, Math.PI * 2);
     ctx.fill();
 
-    // Outer chiseled octagonal carved stone body.
+    // Outer chiseled octagonal carved stone body (turns radiant gold at 100%).
     const stoneGrad = ctx.createRadialGradient(g.x - 10, g.y - 12, 4, g.x, g.y, r);
     if (g.awakened) {
-      stoneGrad.addColorStop(0, '#c89238');
-      stoneGrad.addColorStop(0.65, '#8a5d22');
-      stoneGrad.addColorStop(1, '#4f3210');
+      stoneGrad.addColorStop(0, '#ffe894');
+      stoneGrad.addColorStop(0.55, '#d99e36');
+      stoneGrad.addColorStop(1, '#8c5616');
     } else {
       stoneGrad.addColorStop(0, '#714d2c');
       stoneGrad.addColorStop(0.68, '#4a3019');
@@ -2531,13 +2566,20 @@
     }
     ctx.restore();
 
-    // Radial charge progress arc.
-    if (g.charge > 0) {
-      ctx.strokeStyle = g.awakened ? '#fff8cf' : '#7ce6d7';
-      ctx.lineWidth = 5;
+    // Background charge track ring.
+    ctx.strokeStyle = 'rgba(24, 14, 8, 0.48)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(g.x, g.y, r + 6.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Radial charging ring (teal -> warm amber -> radiant gold at 100%).
+    if (frac > 0) {
+      ctx.strokeStyle = g.awakened ? '#ffe878' : frac >= 0.65 ? '#ffd46e' : '#7ce6d7';
+      ctx.lineWidth = 5.5;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(g.x, g.y, r + 6.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * g.charge);
+      ctx.arc(g.x, g.y, r + 6.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
       ctx.stroke();
     }
 
@@ -2618,6 +2660,24 @@
       ctx.lineTo(g.x + 11, g.y + 4);
       ctx.stroke();
     }
+
+    // Compact live percentage pill below the glyphstone.
+    const pctText = `${Math.round(g.charge)}%`;
+    const pillW = g.awakened ? 46 : g.litBeams > 1 ? 56 : 42;
+    const pillY = g.y + r + 19;
+    ctx.fillStyle = g.awakened ? 'rgba(92, 58, 14, 0.88)' : 'rgba(22, 13, 7, 0.78)';
+    ctx.strokeStyle = g.awakened ? '#ffe68c' : g.lit ? '#7ce6d7' : 'rgba(246, 213, 152, 0.34)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(g.x - pillW / 2, pillY - 9, pillW, 18, 9) : ctx.rect(g.x - pillW / 2, pillY - 9, pillW, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 11px "Barlow", "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = g.awakened ? '#fff4b8' : g.lit ? '#d2fff8' : '#f3dcb0';
+    ctx.fillText(g.litBeams > 1 && !g.awakened ? `${pctText} ×${g.litBeams}` : pctText, g.x, pillY + 0.5);
 
     ctx.restore();
   }
@@ -2780,6 +2840,22 @@
     ctx.fillStyle = selected ? '#2a1809' : '#fdf1d6';
     ctx.fillText(String(m.index + 1), m.x, badgeY + 0.5);
 
+    ctx.restore();
+  }
+
+  function drawSparks(rt) {
+    if (!rt.sparks || !rt.sparks.length) return;
+    ctx.save();
+    for (const sp of rt.sparks) {
+      const p = clamp(sp.life / sp.duration, 0, 1);
+      const alpha = (1 - p) * 0.95;
+      if (alpha <= 0.02) continue;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = sp.color;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.size * (1 - p * 0.55), 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -3074,6 +3150,7 @@
       }
 
       drawRipples(rt);
+      drawSparks(rt);
       drawHeartCrystal(rt.heartCharge, rt.glyphs, rt.awakenedCount);
       drawCrosshair(rt);
       drawPlayHUD(pal);
@@ -3140,6 +3217,9 @@
     maxOutDeg: MAX_OUT_DEG,
     defaultSpreadDeg: MIRROR_SPREAD_DEG,
     glyphRadius: GLYPH_RADIUS,
+    glyphChargeMax: GLYPH_CHARGE_MAX,
+    chargePerBeam: GLYPH_CHARGE_PER_BEAM,
+    winHoldSeconds: WIN_HOLD_SECONDS,
     getStaticCacheInfo: () => ({
       active: Boolean(staticCache.canvas),
       theme: staticCache.theme,
@@ -3156,12 +3236,21 @@
       mirrors: state.runtime.mirrors.length,
       glyphs: state.runtime.glyphs.length,
       awakenedCount: state.runtime.awakenedCount,
+      allAwakenedHoldTime: state.runtime.allAwakenedHoldTime,
       totalCharge: state.runtime.totalCharge,
       score: state.runtime.score,
       stars: state.runtime.stars,
+      loseReason: state.runtime.loseReason,
+      loseDetail: state.runtime.loseDetail,
       sunLockActive: state.runtime.charms.sunLock.active,
       skyWardActive: state.runtime.charms.skyWard.active,
       ripplesCount: state.runtime.ripples.length,
+      sparksCount: state.runtime.sparks.length,
+      glyphStates: state.runtime.glyphs.map((g) => ({
+        charge: g.charge,
+        awakened: g.awakened,
+        litBeams: g.litBeams
+      })),
       mirrorOutDegs: state.runtime.mirrors.map((m) => (m.outAngle * 180) / Math.PI),
       mirrorHitGlyphs: state.runtime.mirrors.map((m) => m.hitGlyphIndex),
       mirrorOptics: state.runtime.mirrors.map((m) => ({
