@@ -1001,12 +1001,13 @@
     closePanels();
 
     if (nextMode === STATES.PLAY) {
-      // Run one optics pass so the very first frame shows sun and reflected beams.
+      // Run one optics pass and render immediately so gameplay HUD & beams appear at once.
       updateBeamsAndOptics(LEVELS[safeIdx], state.runtime);
       playTone(587.33, 0.1, 'triangle', 0.05);
       announce(`Chapter ${level.id}: ${level.title} started. ${level.mirrors.length} mirrors, ${level.glyphs.length} glyphstones.`);
     }
     updateStatusUI();
+    render();
     return true;
   }
 
