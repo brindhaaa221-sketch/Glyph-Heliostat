@@ -7,6 +7,8 @@
   const FIXED_DT = 1 / FIXED_HZ;
   const MAX_FRAME_DT = 0.1;
   const MAX_STEPS_PER_FRAME = 5;
+  const MIRROR_PIVOT_HEIGHT = 78;
+  const GLYPH_RADIUS = 36;
 
   const GAME_TITLE = 'GLYPH HELIOSTAT';
   const GAME_SUBTITLE = 'Catch the sun in your mission, wake glyph stones before the eclipse';
@@ -54,12 +56,12 @@
       eclipse: Object.freeze({ enabled: false, startFrac: 0.5, peakFrac: 0.7, endFrac: 0.9, minLight: 1 }),
       charms: Object.freeze([]),
       mirrors: Object.freeze([
-        Object.freeze({ x: 390, y: 520, initialNormalDeg: -102 }),
-        Object.freeze({ x: 890, y: 520, initialNormalDeg: -78 })
+        Object.freeze({ x: 345, y: 524, initialNormalDeg: -102 }),
+        Object.freeze({ x: 935, y: 524, initialNormalDeg: -78 })
       ]),
       glyphs: Object.freeze([
-        Object.freeze({ x: 330, y: 315, radius: 28, ampX: 0, ampY: 0, speed: 0, phase: 0, symbol: 'sun' }),
-        Object.freeze({ x: 950, y: 315, radius: 28, ampX: 0, ampY: 0, speed: 0, phase: 0, symbol: 'eye' })
+        Object.freeze({ x: 240, y: 225, radius: GLYPH_RADIUS, ampX: 0, ampY: 0, speed: 0, phase: 0, symbol: 'sun' }),
+        Object.freeze({ x: 1040, y: 225, radius: GLYPH_RADIUS, ampX: 0, ampY: 0, speed: 0, phase: 0, symbol: 'eye' })
       ])
     }),
     Object.freeze({
@@ -80,8 +82,8 @@
         Object.freeze({ x: 880, y: 526, initialNormalDeg: -84 })
       ]),
       glyphs: Object.freeze([
-        Object.freeze({ x: 350, y: 325, radius: 28, ampX: 85, ampY: 26, speed: 0.72, phase: 0.2, symbol: 'ankh' }),
-        Object.freeze({ x: 930, y: 325, radius: 28, ampX: 85, ampY: 26, speed: 0.65, phase: 2.1, symbol: 'lotus' })
+        Object.freeze({ x: 350, y: 325, radius: GLYPH_RADIUS, ampX: 85, ampY: 26, speed: 0.72, phase: 0.2, symbol: 'ankh' }),
+        Object.freeze({ x: 930, y: 325, radius: GLYPH_RADIUS, ampX: 85, ampY: 26, speed: 0.65, phase: 2.1, symbol: 'lotus' })
       ])
     }),
     Object.freeze({
@@ -103,9 +105,9 @@
         Object.freeze({ x: 970, y: 530, initialNormalDeg: -82 })
       ]),
       glyphs: Object.freeze([
-        Object.freeze({ x: 285, y: 315, radius: 27, ampX: 64, ampY: 22, speed: 0.85, phase: 0.0, symbol: 'sun' }),
-        Object.freeze({ x: 640, y: 285, radius: 27, ampX: 78, ampY: 18, speed: 0.92, phase: 1.5, symbol: 'diamond' }),
-        Object.freeze({ x: 995, y: 315, radius: 27, ampX: 64, ampY: 22, speed: 0.80, phase: 3.1, symbol: 'eye' })
+        Object.freeze({ x: 285, y: 315, radius: GLYPH_RADIUS, ampX: 64, ampY: 22, speed: 0.85, phase: 0.0, symbol: 'sun' }),
+        Object.freeze({ x: 640, y: 285, radius: GLYPH_RADIUS, ampX: 78, ampY: 18, speed: 0.92, phase: 1.5, symbol: 'diamond' }),
+        Object.freeze({ x: 995, y: 315, radius: GLYPH_RADIUS, ampX: 64, ampY: 22, speed: 0.80, phase: 3.1, symbol: 'eye' })
       ])
     }),
     Object.freeze({
@@ -127,9 +129,9 @@
         Object.freeze({ x: 980, y: 532, initialNormalDeg: -85 })
       ]),
       glyphs: Object.freeze([
-        Object.freeze({ x: 295, y: 325, radius: 27, ampX: 72, ampY: 26, speed: 0.90, phase: 0.6, symbol: 'ankh' }),
-        Object.freeze({ x: 640, y: 275, radius: 27, ampX: 90, ampY: 20, speed: 1.02, phase: 2.0, symbol: 'sun' }),
-        Object.freeze({ x: 985, y: 325, radius: 27, ampX: 72, ampY: 26, speed: 0.88, phase: 4.1, symbol: 'lotus' })
+        Object.freeze({ x: 295, y: 325, radius: GLYPH_RADIUS, ampX: 72, ampY: 26, speed: 0.90, phase: 0.6, symbol: 'ankh' }),
+        Object.freeze({ x: 640, y: 275, radius: GLYPH_RADIUS, ampX: 90, ampY: 20, speed: 1.02, phase: 2.0, symbol: 'sun' }),
+        Object.freeze({ x: 985, y: 325, radius: GLYPH_RADIUS, ampX: 72, ampY: 26, speed: 0.88, phase: 4.1, symbol: 'lotus' })
       ])
     }),
     Object.freeze({
@@ -154,10 +156,10 @@
         Object.freeze({ x: 980, y: 534, initialNormalDeg: -78 })
       ]),
       glyphs: Object.freeze([
-        Object.freeze({ x: 250, y: 332, radius: 27, ampX: 52, ampY: 22, speed: 0.92, phase: 0.1, symbol: 'sun' }),
-        Object.freeze({ x: 510, y: 282, radius: 27, ampX: 60, ampY: 20, speed: 1.02, phase: 1.7, symbol: 'eye' }),
-        Object.freeze({ x: 770, y: 282, radius: 27, ampX: 60, ampY: 20, speed: 0.96, phase: 3.1, symbol: 'diamond' }),
-        Object.freeze({ x: 1030, y: 332, radius: 27, ampX: 52, ampY: 22, speed: 0.88, phase: 4.5, symbol: 'ankh' })
+        Object.freeze({ x: 250, y: 332, radius: GLYPH_RADIUS, ampX: 52, ampY: 22, speed: 0.92, phase: 0.1, symbol: 'sun' }),
+        Object.freeze({ x: 510, y: 282, radius: GLYPH_RADIUS, ampX: 60, ampY: 20, speed: 1.02, phase: 1.7, symbol: 'eye' }),
+        Object.freeze({ x: 770, y: 282, radius: GLYPH_RADIUS, ampX: 60, ampY: 20, speed: 0.96, phase: 3.1, symbol: 'diamond' }),
+        Object.freeze({ x: 1030, y: 332, radius: GLYPH_RADIUS, ampX: 52, ampY: 22, speed: 0.88, phase: 4.5, symbol: 'ankh' })
       ])
     })
   ]);
@@ -2194,94 +2196,279 @@
 
   function drawGlyphstone(g) {
     ctx.save();
-    const r = g.radius;
+    const r = g.radius; // 36px carved stone medallion
 
-    // Halo when lit or awakened.
+    // Radiant halo when lit or awakened.
     if (g.lit || g.awakened) {
-      const halo = ctx.createRadialGradient(g.x, g.y, r * 0.4, g.x, g.y, r * 2.2);
-      halo.addColorStop(0, g.awakened ? 'rgba(255, 240, 175, 0.72)' : 'rgba(124, 230, 215, 0.56)');
+      const halo = ctx.createRadialGradient(g.x, g.y, r * 0.32, g.x, g.y, r * 2.25);
+      halo.addColorStop(0, g.awakened ? 'rgba(255, 244, 182, 0.78)' : 'rgba(124, 230, 215, 0.62)');
+      halo.addColorStop(0.55, g.awakened ? 'rgba(223, 162, 71, 0.24)' : 'rgba(124, 230, 215, 0.18)');
       halo.addColorStop(1, 'rgba(124, 230, 215, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(g.x, g.y, r * 2.2, 0, Math.PI * 2);
+      ctx.arc(g.x, g.y, r * 2.25, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Carved stone body.
-    ctx.fillStyle = g.awakened ? '#7d5b24' : '#3a291a';
+    // Drop shadow grounding the stone visually.
+    ctx.fillStyle = 'rgba(18, 10, 4, 0.42)';
     ctx.beginPath();
-    ctx.arc(g.x, g.y, r, 0, Math.PI * 2);
+    ctx.arc(g.x + 2, g.y + 4, r + 1, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = g.awakened ? '#ffe89c' : g.lit ? '#7ce6d7' : '#a87d4a';
+
+    // Outer chiseled octagonal carved stone body.
+    const stoneGrad = ctx.createRadialGradient(g.x - 10, g.y - 12, 4, g.x, g.y, r);
+    if (g.awakened) {
+      stoneGrad.addColorStop(0, '#c89238');
+      stoneGrad.addColorStop(0.65, '#8a5d22');
+      stoneGrad.addColorStop(1, '#4f3210');
+    } else {
+      stoneGrad.addColorStop(0, '#714d2c');
+      stoneGrad.addColorStop(0.68, '#4a3019');
+      stoneGrad.addColorStop(1, '#28180c');
+    }
+    ctx.fillStyle = stoneGrad;
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI * 2) / 12 + Math.PI / 12;
+      const notch = i % 3 === 0 ? r - 2 : r;
+      const px = g.x + Math.cos(a) * notch;
+      const py = g.y + Math.sin(a) * notch;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Beveled stone outer rim.
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = g.awakened ? '#ffe89c' : g.lit ? '#7ce6d7' : '#b78a52';
     ctx.stroke();
 
-    // Charge ring arc.
-    if (g.charge > 0) {
-      ctx.strokeStyle = g.awakened ? '#fff6c9' : '#7ce6d7';
-      ctx.lineWidth = 5;
+    // Recessed inner circular carved tablet.
+    const innerR = r - 7;
+    ctx.fillStyle = g.awakened ? 'rgba(255, 224, 140, 0.20)' : 'rgba(22, 12, 6, 0.42)';
+    ctx.beginPath();
+    ctx.arc(g.x, g.y, innerR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = g.awakened ? 'rgba(255, 238, 178, 0.72)' : 'rgba(246, 213, 152, 0.28)';
+    ctx.stroke();
+
+    // 12 carved perimeter rune ticks around the outer charge track.
+    ctx.save();
+    ctx.strokeStyle = g.awakened ? 'rgba(255, 240, 180, 0.65)' : 'rgba(246, 213, 152, 0.28)';
+    ctx.lineWidth = 1.3;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI * 2) / 12;
       ctx.beginPath();
-      ctx.arc(g.x, g.y, r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * g.charge);
+      ctx.moveTo(g.x + Math.cos(a) * (r + 1), g.y + Math.sin(a) * (r + 1));
+      ctx.lineTo(g.x + Math.cos(a) * (r + 4.5), g.y + Math.sin(a) * (r + 4.5));
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Radial charge progress arc.
+    if (g.charge > 0) {
+      ctx.strokeStyle = g.awakened ? '#fff8cf' : '#7ce6d7';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, r + 6.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * g.charge);
       ctx.stroke();
     }
 
-    // Carved center symbol.
-    ctx.strokeStyle = g.awakened ? '#fff8d6' : g.lit ? '#c2fff5' : 'rgba(246, 213, 152, 0.55)';
-    ctx.lineWidth = 2;
+    // Distinct carved ancient symbol inside the radius-36 medallion.
+    const symColor = g.awakened ? '#fffce0' : g.lit ? '#cafff6' : 'rgba(246, 213, 152, 0.76)';
+    ctx.strokeStyle = symColor;
+    ctx.fillStyle = symColor;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
+
     if (g.symbol === 'sun') {
-      ctx.arc(g.x, g.y, 7, 0, Math.PI * 2);
+      // Solar disc with 8 radiating rays.
+      ctx.arc(g.x, g.y, 7.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.moveTo(g.x + Math.cos(a) * 11.5, g.y + Math.sin(a) * 11.5);
+        ctx.lineTo(g.x + Math.cos(a) * 17.5, g.y + Math.sin(a) * 17.5);
+      }
+      ctx.stroke();
     } else if (g.symbol === 'eye') {
-      ctx.ellipse(g.x, g.y, 11, 6, 0, 0, Math.PI * 2);
+      // Eye of Ra / Horus glyph.
+      ctx.moveTo(g.x - 16, g.y - 1);
+      ctx.quadraticCurveTo(g.x, g.y - 14, g.x + 16, g.y - 1);
+      ctx.quadraticCurveTo(g.x, g.y + 11, g.x - 16, g.y - 1);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(g.x, g.y - 1, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(g.x - 2, g.y + 7);
+      ctx.lineTo(g.x - 5, g.y + 16);
+      ctx.moveTo(g.x + 6, g.y + 6);
+      ctx.quadraticCurveTo(g.x + 11, g.y + 12, g.x + 14, g.y + 15);
+      ctx.stroke();
     } else if (g.symbol === 'diamond') {
-      ctx.moveTo(g.x, g.y - 10);
-      ctx.lineTo(g.x + 9, g.y);
-      ctx.lineTo(g.x, g.y + 10);
-      ctx.lineTo(g.x - 9, g.y);
+      // Nested sacred solar diamond.
+      ctx.moveTo(g.x, g.y - 16);
+      ctx.lineTo(g.x + 14, g.y);
+      ctx.lineTo(g.x, g.y + 16);
+      ctx.lineTo(g.x - 14, g.y);
       ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(g.x, g.y - 7);
+      ctx.lineTo(g.x + 6, g.y);
+      ctx.lineTo(g.x, g.y + 7);
+      ctx.lineTo(g.x - 6, g.y);
+      ctx.closePath();
+      ctx.fill();
+    } else if (g.symbol === 'lotus') {
+      // Symmetrical desert lotus blossom.
+      ctx.moveTo(g.x, g.y - 15);
+      ctx.quadraticCurveTo(g.x + 9, g.y - 4, g.x, g.y + 12);
+      ctx.quadraticCurveTo(g.x - 9, g.y - 4, g.x, g.y - 15);
+      ctx.moveTo(g.x, g.y + 12);
+      ctx.quadraticCurveTo(g.x - 15, g.y + 2, g.x - 15, g.y - 8);
+      ctx.quadraticCurveTo(g.x - 6, g.y - 2, g.x, g.y + 12);
+      ctx.moveTo(g.x, g.y + 12);
+      ctx.quadraticCurveTo(g.x + 15, g.y + 2, g.x + 15, g.y - 8);
+      ctx.quadraticCurveTo(g.x + 6, g.y - 2, g.x, g.y + 12);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(g.x - 11, g.y + 15);
+      ctx.lineTo(g.x + 11, g.y + 15);
+      ctx.stroke();
     } else {
-      ctx.moveTo(g.x, g.y - 10);
-      ctx.lineTo(g.x, g.y + 10);
-      ctx.moveTo(g.x - 8, g.y);
-      ctx.lineTo(g.x + 8, g.y);
+      // Classic Ankh glyph.
+      ctx.ellipse(g.x, g.y - 8, 6, 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(g.x, g.y);
+      ctx.lineTo(g.x, g.y + 17);
+      ctx.moveTo(g.x - 11, g.y + 4);
+      ctx.lineTo(g.x + 11, g.y + 4);
+      ctx.stroke();
     }
-    ctx.stroke();
 
     ctx.restore();
   }
 
   function drawMirror(m, selected, pal) {
-    ctx.save();
-    // Stone pedestal.
-    ctx.fillStyle = pal.pylonCornice;
-    ctx.fillRect(m.x - 16, m.y + 10, 32, 46);
+    const baseY = m.y + MIRROR_PIVOT_HEIGHT; // Exact 78px stand pivot height above floor base.
 
+    ctx.save();
+
+    // Grounded elliptical cast shadow on the perspective courtyard floor.
+    ctx.fillStyle = 'rgba(18, 10, 4, 0.44)';
+    ctx.beginPath();
+    ctx.ellipse(m.x, baseY + 3, 34, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Selection halo on floor beneath active mirror stand.
     if (selected) {
-      ctx.strokeStyle = '#ffe6a3';
+      ctx.strokeStyle = 'rgba(255, 230, 163, 0.78)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(m.x, baseY + 2, 40, 11, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Stepped carved sandstone pedestal base anchored at floor level (baseY).
+    ctx.fillStyle = pal.pylon;
+    ctx.fillRect(m.x - 28, baseY - 12, 56, 12);
+    ctx.fillStyle = pal.pylonCornice;
+    ctx.fillRect(m.x - 22, baseY - 22, 44, 10);
+    ctx.fillStyle = 'rgba(255, 228, 164, 0.24)';
+    ctx.fillRect(m.x - 22, baseY - 22, 44, 2);
+
+    // Fluted bronze/sandstone heliostat stand shaft rising to the 78px pivot height.
+    const shaftGrad = ctx.createLinearGradient(m.x - 9, 0, m.x + 9, 0);
+    shaftGrad.addColorStop(0, '#462a13');
+    shaftGrad.addColorStop(0.42, '#a36e34');
+    shaftGrad.addColorStop(0.65, '#c9934c');
+    shaftGrad.addColorStop(1, '#3b220f');
+    ctx.fillStyle = shaftGrad;
+    ctx.fillRect(m.x - 8, m.y + 10, 16, MIRROR_PIVOT_HEIGHT - 32);
+
+    // Brass collar band mid-shaft.
+    ctx.fillStyle = '#d9a44a';
+    ctx.fillRect(m.x - 10, baseY - 40, 20, 4);
+
+    // Forked bronze gimbal yoke cradling the mirror pivot.
+    ctx.strokeStyle = selected ? '#ffe6a3' : '#b8833c';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(m.x, m.y + 2, 16, 0.12 * Math.PI, 0.88 * Math.PI);
+    ctx.stroke();
+
+    // Soft pivot selection ring around mirror head.
+    if (selected) {
+      ctx.strokeStyle = 'rgba(255, 230, 163, 0.82)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(m.x, m.y, 44, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // Mirror face rotated perpendicular to normal.
+    // Mirror blade rotated perpendicular to its normal.
+    ctx.save();
     const tangentAngle = m.normalAngle + Math.PI / 2;
     ctx.translate(m.x, m.y);
     ctx.rotate(tangentAngle);
 
-    ctx.fillStyle = '#5c3b1c';
-    ctx.fillRect(-m.width / 2, -6, m.width, 12);
-    ctx.fillStyle = selected ? '#fff6cf' : '#c9e9ea';
-    ctx.fillRect(-m.width / 2 + 4, -3, m.width - 8, 6);
+    // Back bronze backing frame.
+    ctx.fillStyle = '#5a3819';
+    ctx.fillRect(-m.width / 2 - 2, -7, m.width + 4, 14);
+    ctx.strokeStyle = selected ? '#ffe6a3' : '#c9934c';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(-m.width / 2 - 2, -7, m.width + 4, 14);
+
+    // Polished reflective heliostat glass face.
+    const glassGrad = ctx.createLinearGradient(-m.width / 2, -3, m.width / 2, 3);
+    glassGrad.addColorStop(0, '#9bd6db');
+    glassGrad.addColorStop(0.5, selected ? '#fffbe2' : '#eefbff');
+    glassGrad.addColorStop(1, '#8cc8d2');
+    ctx.fillStyle = glassGrad;
+    ctx.fillRect(-m.width / 2 + 3, -3.5, m.width - 6, 7);
+
+    // Decorative brass end-caps.
+    ctx.fillStyle = '#e8b85c';
+    ctx.fillRect(-m.width / 2 - 4, -8, 6, 16);
+    ctx.fillRect(m.width / 2 - 2, -8, 6, 16);
     ctx.restore();
 
-    // Index badge.
-    ctx.save();
-    ctx.font = '700 12px "Barlow", "Segoe UI", sans-serif';
+    // Central brass pivot axle pin.
+    ctx.fillStyle = selected ? '#fff6cf' : '#d9a44a';
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#3b220f';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Index badge medallion on the pedestal face.
+    const badgeY = baseY - 12;
+    ctx.fillStyle = selected ? '#f2c46d' : '#3a2412';
+    ctx.beginPath();
+    ctx.arc(m.x, badgeY, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffe59c';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.font = '700 11px "Barlow", "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = selected ? '#ffe6a3' : '#fdf1d6';
-    ctx.fillText(String(m.index + 1), m.x, m.y + 34);
+    ctx.fillStyle = selected ? '#2a1809' : '#fdf1d6';
+    ctx.fillText(String(m.index + 1), m.x, badgeY + 0.5);
+
     ctx.restore();
   }
 
@@ -2528,6 +2715,8 @@
     getOpenPanel: () => state.openPanel,
     getFixedStepsTotal: () => state.fixedStepsTotal,
     getObeliskCount: () => OBELISKS.length,
+    mirrorPivotHeight: MIRROR_PIVOT_HEIGHT,
+    glyphRadius: GLYPH_RADIUS,
     getStaticCacheInfo: () => ({
       active: Boolean(staticCache.canvas),
       theme: staticCache.theme,
