@@ -210,16 +210,24 @@ body {
   white-space: nowrap;
 }
 
-.gold-btn:hover,
-.theme-toggle:hover {
+.gold-btn:hover:not(:disabled),
+.theme-toggle:hover:not(:disabled) {
   background: var(--btn-bg-hover);
   box-shadow: 0 0 12px rgba(223, 162, 71, 0.28);
   transform: translateY(-1px);
 }
 
-.gold-btn:active,
-.theme-toggle:active {
+.gold-btn:active:not(:disabled),
+.theme-toggle:active:not(:disabled) {
   transform: translateY(0);
+}
+
+.gold-btn:disabled,
+.theme-toggle:disabled {
+  opacity: 0.44;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
 }
 
 .gold-btn:focus-visible,

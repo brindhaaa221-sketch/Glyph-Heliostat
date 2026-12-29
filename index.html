@@ -28,13 +28,13 @@
             <span class="btn-label">Restart</span>
             <kbd>R</kbd>
           </button>
-          <button type="button" class="gold-btn" id="btnPause" data-action="pause" aria-pressed="false" title="Pause or resume (Esc)">
+          <button type="button" class="gold-btn" id="btnPause" data-action="pause" aria-pressed="false" title="Pause or resume (Esc or P)">
             <span class="btn-label">Pause</span>
-            <kbd>Esc</kbd>
+            <kbd>Esc/P</kbd>
           </button>
-          <button type="button" class="gold-btn" id="btnChapter" data-action="chapter" aria-expanded="false" aria-controls="chapterPanel" title="Select chapter (T)">
+          <button type="button" class="gold-btn" id="btnChapter" data-action="chapter" aria-expanded="false" aria-controls="chapterPanel" title="Select chapter (L or T)">
             <span class="btn-label">Chapter</span>
-            <kbd>T</kbd>
+            <kbd>L</kbd>
           </button>
           <button type="button" class="gold-btn" id="btnSound" data-action="sound" aria-pressed="true" title="Toggle sound (M)">
             <span class="btn-label" id="soundLabel">Sound</span>
@@ -186,6 +186,8 @@
         <p>Press <kbd>E</kbd> when available to shield mirrors and beams from haboob winds and cloud cover.</p>
       </article>
     </section>
+
+    <div id="srAnnouncer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
     <noscript>
       <p class="noscript-message">JavaScript is required to run Glyph Heliostat.</p>

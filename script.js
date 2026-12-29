@@ -400,6 +400,7 @@
     themeText: document.getElementById('themeText'),
     stageStatus: document.getElementById('stageStatus'),
     statusText: document.getElementById('statusText'),
+    srAnnouncer: document.getElementById('srAnnouncer'),
     chapterPanel: document.getElementById('chapterPanel'),
     chapterGrid: document.getElementById('chapterGrid'),
     chapterRecordsSummary: document.getElementById('chapterRecordsSummary'),
@@ -661,6 +662,12 @@
     }
   }
 
+  function announce(message) {
+    if (ui.srAnnouncer && message) {
+      ui.srAnnouncer.textContent = message;
+    }
+  }
+
   function applyTheme(theme) {
     state.theme = theme === 'light' ? 'light' : 'dark';
     if (ui.root && ui.root.setAttribute) {
@@ -688,6 +695,24 @@
     }
   }
 
+  function updateCanvasCursor(pt = null) {
+    if (!canvas || !canvas.style) return;
+    if (state.mode !== STATES.PLAY || state.paused || state.openPanel) {
+      canvas.style.cursor = 'default';
+      return;
+    }
+    if (state.runtime.isAiming) {
+      canvas.style.cursor = 'grabbing';
+      return;
+    }
+    const probe = pt || state.runtime.hoverPoint;
+    if (probe && findMirrorNear(probe.x, probe.y, MIRROR_TOUCH_RADIUS) >= 0) {
+      canvas.style.cursor = 'pointer';
+    } else {
+      canvas.style.cursor = 'crosshair';
+    }
+  }
+
   function updateStatusUI() {
     const level = LEVELS[state.selectedChapterIndex];
     let label = state.mode;
@@ -703,7 +728,21 @@
       ui.statusText.textContent = `Chapter ${level.id}: ${level.title} · ${label}`;
     }
 
+    const canStart = state.mode !== STATES.PLAY || state.paused || Boolean(state.openPanel);
+    const canRestart = state.mode !== STATES.MENU;
+    const canPause = state.mode === STATES.PLAY && !state.openPanel;
+
+    if (ui.btnStart) {
+      ui.btnStart.disabled = !canStart;
+      ui.btnStart.setAttribute('aria-disabled', canStart ? 'false' : 'true');
+    }
+    if (ui.btnRestart) {
+      ui.btnRestart.disabled = !canRestart;
+      ui.btnRestart.setAttribute('aria-disabled', canRestart ? 'false' : 'true');
+    }
     if (ui.btnPause) {
+      ui.btnPause.disabled = !canPause;
+      ui.btnPause.setAttribute('aria-disabled', canPause ? 'false' : 'true');
       ui.btnPause.setAttribute('aria-pressed', state.paused ? 'true' : 'false');
       ui.btnPause.classList.toggle('gold-btn--active', state.paused);
     }
@@ -724,6 +763,7 @@
         !state.openPanel
       );
     }
+    updateCanvasCursor();
   }
 
   function updateResetButtonUI() {
@@ -761,6 +801,7 @@
       renderResultsPanel();
     }
     updateStatusUI();
+    announce('All saved chapter records reset. Chapter 1 ready.');
     playTone(293.66, 0.14, 'sine', 0.045);
     return true;
   }
@@ -934,9 +975,11 @@
         state.menuFocusIndex = state.selectedChapterIndex;
         renderChapterPanel();
         if (ui.chapterPanel) ui.chapterPanel.hidden = false;
+        announce('Sunset Chapter Menu opened.');
       } else if (panelId === 'resultsPanel') {
         renderResultsPanel();
         if (ui.resultsPanel) ui.resultsPanel.hidden = false;
+        announce('Temple Records & Results opened.');
       }
       playTone(520, 0.07, 'triangle', 0.04);
     }
@@ -961,6 +1004,7 @@
       // Run one optics pass so the very first frame shows sun and reflected beams.
       updateBeamsAndOptics(LEVELS[safeIdx], state.runtime);
       playTone(587.33, 0.1, 'triangle', 0.05);
+      announce(`Chapter ${level.id}: ${level.title} started. ${level.mirrors.length} mirrors, ${level.glyphs.length} glyphstones.`);
     }
     updateStatusUI();
     return true;
@@ -1004,6 +1048,7 @@
     closePanels();
     renderOutcomeOverlay();
     playTone(784, 0.14, 'triangle', 0.055);
+    announce(`Chapter ${level.id} complete! ${stars} stars, score ${score}.`);
     updateStatusUI();
   }
 
@@ -1024,6 +1069,7 @@
     closePanels();
     renderOutcomeOverlay();
     playTone(220, 0.22, 'sawtooth', 0.035);
+    announce(`Lost at ${resolvedReason}. ${resolvedDetail}`);
     updateStatusUI();
   }
 
@@ -1060,10 +1106,11 @@
     updateStatusUI();
   }
 
-  function togglePause() {
+  function togglePause(reason = '') {
     if (state.openPanel) {
       closePanels();
       playTone(340, 0.06, 'sine', 0.03);
+      announce('Panel closed.');
       return;
     }
     if (state.mode !== STATES.PLAY) {
@@ -1071,13 +1118,24 @@
     }
     state.paused = !state.paused;
     playTone(state.paused ? 320 : 520, 0.08, 'sine', 0.04);
+    announce(state.paused ? (reason || 'Game paused.') : 'Game resumed.');
     updateStatusUI();
+  }
+
+  function pauseForHiddenTab() {
+    if (state.mode === STATES.PLAY && !state.paused) {
+      state.paused = true;
+      state.keysHeld.clear();
+      announce('Game paused automatically because tab is hidden.');
+      updateStatusUI();
+    }
   }
 
   function toggleSound() {
     state.soundEnabled = !state.soundEnabled;
     safeWriteStorage(SOUND_STORAGE_KEY, state.soundEnabled ? 'on' : 'off');
     applySoundUI();
+    announce(state.soundEnabled ? 'Sound unmuted.' : 'Sound muted.');
     if (state.soundEnabled) {
       playTone(660, 0.08, 'triangle', 0.045);
     }
@@ -1085,6 +1143,7 @@
 
   function toggleTheme() {
     applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+    announce(`Switched to ${state.theme} theme.`);
     playTone(state.theme === 'light' ? 698.46 : 392.0, 0.07, 'sine', 0.035);
   }
 
@@ -1185,6 +1244,7 @@
     spawnRipple(mirror.x, mirror.y, 'gold', 76);
     spawnRipple(target.x, target.y, 'gold', 84);
     playTone(740, 0.12, 'triangle', 0.05);
+    announce(`Sun Lock activated on Glyph ${target.index + 1} for 8 seconds.`);
     return true;
   }
 
@@ -1199,6 +1259,7 @@
     charm.remaining = charm.duration;
     spawnRipple(state.runtime.sun.x, state.runtime.sun.y, 'teal', 120);
     playTone(622.25, 0.14, 'sine', 0.05);
+    announce('Sky Ward activated for 8 seconds.');
     return true;
   }
 
@@ -1679,24 +1740,31 @@
     });
 
     canvas.addEventListener('pointermove', (e) => {
-      if (state.mode !== STATES.PLAY || state.paused || state.openPanel) return;
+      if (state.mode !== STATES.PLAY || state.paused || state.openPanel) {
+        updateCanvasCursor();
+        return;
+      }
       const pt = getCanvasCoords(e.clientX, e.clientY);
       state.runtime.hoverPoint = pt;
-      if (!state.runtime.isAiming) return;
-      cancelSunLock();
-      aimMirrorAtPoint(state.runtime.selectedMirrorIndex, pt.x, pt.y);
-      state.runtime.aimTarget = pt;
+      if (state.runtime.isAiming) {
+        cancelSunLock();
+        aimMirrorAtPoint(state.runtime.selectedMirrorIndex, pt.x, pt.y);
+        state.runtime.aimTarget = pt;
+      }
+      updateCanvasCursor(pt);
     });
 
     const stopAim = () => {
       state.runtime.isAiming = false;
       state.runtime.aimTarget = null;
+      updateCanvasCursor();
     };
     canvas.addEventListener('pointerup', stopAim);
     canvas.addEventListener('pointercancel', stopAim);
     canvas.addEventListener('pointerleave', () => {
       stopAim();
       state.runtime.hoverPoint = null;
+      updateCanvasCursor();
     });
   }
 
@@ -1770,11 +1838,13 @@
       startOrAdvance();
     } else if (key === 'r') {
       event.preventDefault();
-      restartChapter();
-    } else if (event.key === 'Escape') {
+      if (state.mode !== STATES.MENU) {
+        restartChapter();
+      }
+    } else if (event.key === 'Escape' || key === 'p') {
       event.preventDefault();
       togglePause();
-    } else if (key === 't') {
+    } else if (key === 'l' || key === 't') {
       event.preventDefault();
       togglePanel('chapterPanel');
     } else if (key === 'm') {
@@ -1827,6 +1897,15 @@
   window.addEventListener('keyup', (event) => {
     state.keysHeld.delete(event.key.toLowerCase());
   });
+
+  if (document.addEventListener) {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        pauseForHiddenTab();
+      }
+    });
+  }
+  window.addEventListener('blur', pauseForHiddenTab);
 
   /* ----------------------- Deterministic Starfield ----------------------- */
 
