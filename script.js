@@ -49,7 +49,8 @@
       name: 'Sky Ward',
       description: 'Shields against wind and cloud',
       duration: 12,
-      cooldown: 8
+      cooldown: 0,
+      maxUses: 1
     })
   });
 
@@ -128,25 +129,38 @@
     Object.freeze({
       id: 4,
       title: 'The Haboob',
-      summary: 'Wind shifts mirrors · introduces Sky Ward (E)',
-      duration: 115,
-      parSeconds: 75,
+      summary: '3 mirrors, 4 moving glyphs, 4/s drain · Sky Ward (E)',
+      duration: 70,
+      parSeconds: 40,
       chargeRate: GLYPH_CHARGE_PER_BEAM,
-      decayRate: 5.8,
+      decayRate: 4,
       sunArc: Object.freeze({ startX: 190, endX: 1090, apexY: 120, horizonDrop: 92 }),
-      wind: Object.freeze({ enabled: true, baseStrength: 0.09, gustStrength: 0.24, gustPeriod: 7.5 }),
+      wind: Object.freeze({
+        enabled: true,
+        firstGustAt: 6,
+        minInterval: 6,
+        maxInterval: 8,
+        warnLead: 4,
+        minDeflectDeg: 18,
+        maxDeflectDeg: 28,
+        gustDuration: 0.9,
+        baseStrength: 0.09,
+        gustStrength: 0.35,
+        gustPeriod: 7
+      }),
       clouds: Object.freeze([]),
       eclipse: Object.freeze({ enabled: false, startFrac: 0.5, peakFrac: 0.7, endFrac: 0.9, minLight: 1 }),
       charms: Object.freeze(['sunLock', 'skyWard']),
       mirrors: Object.freeze([
-        Object.freeze({ x: 300, y: 532, initialNormalDeg: -95 }),
-        Object.freeze({ x: 640, y: 554, initialNormalDeg: -90 }),
-        Object.freeze({ x: 980, y: 532, initialNormalDeg: -85 })
+        Object.freeze({ x: 300, y: 524, initialNormalDeg: -95 }),
+        Object.freeze({ x: 640, y: 540, initialNormalDeg: -90 }),
+        Object.freeze({ x: 980, y: 524, initialNormalDeg: -85 })
       ]),
       glyphs: Object.freeze([
-        Object.freeze({ x: 295, y: 325, radius: GLYPH_RADIUS, ampX: 72, ampY: 26, speed: 0.90, phase: 0.6, symbol: 'ankh' }),
-        Object.freeze({ x: 640, y: 275, radius: GLYPH_RADIUS, ampX: 90, ampY: 20, speed: 1.02, phase: 2.0, symbol: 'sun' }),
-        Object.freeze({ x: 985, y: 325, radius: GLYPH_RADIUS, ampX: 72, ampY: 26, speed: 0.88, phase: 4.1, symbol: 'lotus' })
+        Object.freeze({ x: 240, y: 230, radius: GLYPH_RADIUS, ampX: 52, ampY: 18, speed: 0.85, phase: 0.4, symbol: 'ankh' }),
+        Object.freeze({ x: 505, y: 200, radius: GLYPH_RADIUS, ampX: 58, ampY: 16, speed: 0.94, phase: 1.8, symbol: 'sun' }),
+        Object.freeze({ x: 775, y: 200, radius: GLYPH_RADIUS, ampX: 58, ampY: 16, speed: 0.90, phase: 3.1, symbol: 'diamond' }),
+        Object.freeze({ x: 1040, y: 230, radius: GLYPH_RADIUS, ampX: 52, ampY: 18, speed: 0.82, phase: 4.4, symbol: 'lotus' })
       ])
     }),
     Object.freeze({
@@ -158,7 +172,19 @@
       chargeRate: GLYPH_CHARGE_PER_BEAM,
       decayRate: 5.2,
       sunArc: Object.freeze({ startX: 180, endX: 1100, apexY: 116, horizonDrop: 98 }),
-      wind: Object.freeze({ enabled: true, baseStrength: 0.13, gustStrength: 0.34, gustPeriod: 6.2 }),
+      wind: Object.freeze({
+        enabled: true,
+        firstGustAt: 6,
+        minInterval: 6,
+        maxInterval: 8,
+        warnLead: 4,
+        minDeflectDeg: 18,
+        maxDeflectDeg: 28,
+        gustDuration: 0.9,
+        baseStrength: 0.13,
+        gustStrength: 0.38,
+        gustPeriod: 6.2
+      }),
       clouds: Object.freeze([
         Object.freeze({ x: 180, y: 220, rx: 108, ry: 34, speed: 46 }),
         Object.freeze({ x: 760, y: 258, rx: 120, ry: 36, speed: 34 })
@@ -448,13 +474,14 @@
 
     const dust = [];
     if (level.wind.enabled) {
-      for (let i = 0; i < 36; i++) {
+      for (let i = 0; i < 72; i++) {
         dust.push({
           x: (i * 97) % CANVAS_WIDTH,
-          y: 120 + ((i * 53) % 480),
-          len: 18 + (i % 5) * 9,
-          speedMul: 0.75 + (i % 4) * 0.22,
-          alpha: 0.16 + (i % 3) * 0.08
+          y: 70 + ((i * 53) % 580),
+          len: 20 + (i % 6) * 10,
+          size: 1.4 + (i % 3) * 0.9,
+          speedMul: 0.8 + (i % 5) * 0.24,
+          alpha: 0.20 + (i % 4) * 0.08
         });
       }
     }
@@ -479,7 +506,16 @@
       },
       wind: {
         current: 0,
-        gustPhase: 0
+        gustPhase: 0,
+        nextGustAt: level.wind.enabled ? (level.wind.firstGustAt || 6) : Infinity,
+        warnLead: level.wind.warnLead || 4,
+        warningActive: false,
+        warningRemaining: 0,
+        gustTimer: 0,
+        gustCount: 0,
+        shakeTimer: 0,
+        hazeAlpha: 0,
+        lastDeflectionDegs: []
       },
       charms: {
         sunLock: {
@@ -498,6 +534,7 @@
           available: level.charms.includes('skyWard'),
           active: false,
           used: false,
+          usesLeft: level.charms.includes('skyWard') ? CHARMS.skyWard.maxUses : 0,
           remaining: 0,
           cooldown: 0,
           duration: CHARMS.skyWard.duration,
@@ -1033,10 +1070,11 @@
   function activateSkyWard() {
     if (state.mode !== STATES.PLAY || state.paused || state.openPanel) return false;
     const charm = state.runtime.charms.skyWard;
-    if (!charm.available || charm.active || charm.cooldown > 0) return false;
+    if (!charm.available || charm.active || charm.usesLeft <= 0) return false;
 
     charm.active = true;
     charm.used = true;
+    charm.usesLeft -= 1;
     charm.remaining = charm.duration;
     spawnRipple(state.runtime.sun.x, state.runtime.sun.y, 'teal', 120);
     playTone(622.25, 0.14, 'sine', 0.05);
@@ -1181,34 +1219,91 @@
 
     // Keyboard beam adjustment is handled in discrete 2° / 6° (Shift) steps on keydown.
 
-    // Wind & haboob disturbance gently nudges outgoing beam angle (shielded by Sky Ward).
+    // Wind & haboob disturbance: starts at 6s, then every 6-8s with 4s advance warning,
+    // deflecting mirrors by 18-28° (shielded by Sky Ward) + sandy haze, particles & shake.
     if (level.wind.enabled) {
-      rt.wind.gustPhase += (dt * Math.PI * 2) / Math.max(1, level.wind.gustPeriod);
-      const gust = Math.max(0, Math.sin(rt.wind.gustPhase));
-      const strength = level.wind.baseStrength + gust * level.wind.gustStrength;
-      rt.wind.current = strength;
+      const w = rt.wind;
+      const minInt = level.wind.minInterval || 6;
+      const maxInt = level.wind.maxInterval || 8;
+      const warnLead = level.wind.warnLead || 4;
+      const minDef = level.wind.minDeflectDeg || 18;
+      const maxDef = level.wind.maxDeflectDeg || 28;
+      const gustDur = level.wind.gustDuration || 0.9;
 
-      if (!rt.charms.skyWard.active) {
-        rt.mirrors.forEach((m, i) => {
-          const drift = Math.sin(rt.timeElapsed * 1.3 + i * 2.1) * strength;
-          m.outAngle = clampOutgoingAngle(m.outAngle + drift * dt);
-          if (rt.charms.sunLock.active) {
+      const deterministicRand = (seed) => {
+        const s = Math.sin(seed * 12.9898 + level.id * 78.233) * 43758.5453;
+        return s - Math.floor(s);
+      };
+
+      w.gustPhase += (dt * Math.PI * 2) / Math.max(1, level.wind.gustPeriod);
+      w.gustTimer = Math.max(0, w.gustTimer - dt);
+      w.shakeTimer = Math.max(0, w.shakeTimer - dt);
+
+      // 4-second advance warning before next gust.
+      const timeToGust = w.nextGustAt - rt.timeElapsed;
+      w.warningActive = timeToGust > 0 && timeToGust <= warnLead;
+      w.warningRemaining = w.warningActive ? timeToGust : 0;
+
+      // Trigger gust when scheduled time arrives.
+      if (rt.timeElapsed >= w.nextGustAt) {
+        w.gustCount += 1;
+        w.gustTimer = gustDur;
+        w.shakeTimer = rt.charms.skyWard.active ? 0 : 0.75;
+        w.warningActive = false;
+        w.warningRemaining = 0;
+
+        const deflections = [];
+        if (!rt.charms.skyWard.active) {
+          rt.mirrors.forEach((m, idx) => {
+            const rMag = deterministicRand(w.gustCount * 17 + idx * 31);
+            const rDir = deterministicRand(w.gustCount * 43 + idx * 19);
+            const magDeg = minDef + rMag * (maxDef - minDef);
+            const sign = rDir >= 0.5 ? 1 : -1;
+            const deltaDeg = sign * magDeg;
+            const beforeDeg = (m.outAngle * 180) / Math.PI;
+            m.outAngle = clampOutgoingAngle(m.outAngle + (deltaDeg * Math.PI) / 180);
             m.lockedOutAngle = m.outAngle;
-          }
-          updateMirrorNormalFromOutAngle(m, rt.sun.x, rt.sun.y);
-        });
+            updateMirrorNormalFromOutAngle(m, rt.sun.x, rt.sun.y);
+            const afterDeg = (m.outAngle * 180) / Math.PI;
+            deflections.push({ requestedDeg: deltaDeg, actualDeg: afterDeg - beforeDeg });
+            spawnRipple(m.x, m.y, 'gold', 70);
+          });
+          playTone(170, 0.24, 'sawtooth', 0.032);
+        } else {
+          rt.mirrors.forEach(() => deflections.push({ requestedDeg: 0, actualDeg: 0 }));
+          playTone(540, 0.10, 'sine', 0.025);
+        }
+        w.lastDeflectionDegs = deflections;
+
+        const nextInterval = minInt + deterministicRand(w.gustCount * 59 + 7) * (maxInt - minInt);
+        w.nextGustAt += nextInterval;
       }
 
-      const dustSpeed = 180 + strength * 760;
+      const gustBoost = w.gustTimer > 0 ? Math.sin((w.gustTimer / gustDur) * Math.PI) : 0;
+      const warnSwirl = w.warningActive ? 0.35 * (1 - w.warningRemaining / warnLead) : 0;
+      const strength = level.wind.baseStrength + (gustBoost + warnSwirl) * level.wind.gustStrength;
+      w.current = strength;
+
+      // Sandy haze swells during warning and peaks on gust (diminished when Sky Ward active).
+      const targetHaze = rt.charms.skyWard.active
+        ? 0.06
+        : clamp(0.10 + warnSwirl * 0.35 + gustBoost * 0.42, 0.08, 0.52);
+      w.hazeAlpha += (targetHaze - w.hazeAlpha) * Math.min(1, dt * 6);
+
+      const dustSpeed = 240 + strength * 1250 + gustBoost * 460;
       for (const p of rt.dust) {
         p.x += dustSpeed * p.speedMul * dt;
-        p.y += Math.sin(rt.timeElapsed * 2 + p.len) * 16 * dt;
+        p.y += Math.sin(rt.timeElapsed * 2.8 + p.len) * 22 * dt;
         if (p.x > CANVAS_WIDTH + p.len) {
           p.x = -p.len;
         }
       }
     } else {
       rt.wind.current = 0;
+      rt.wind.warningActive = false;
+      rt.wind.warningRemaining = 0;
+      rt.wind.shakeTimer = 0;
+      rt.wind.hazeAlpha = 0;
     }
 
     // Drifting clouds.
@@ -2454,18 +2549,76 @@
   }
 
   function drawWindDust(rt) {
-    if (!rt.dust.length || rt.charms.skyWard.active) return;
+    if (!rt.dust.length) return;
+    const ward = rt.charms.skyWard.active;
+    const boost = clamp(rt.wind.current * 2.8, 0.25, 1.35);
+
     ctx.save();
-    ctx.strokeStyle = 'rgba(246, 208, 134, 0.28)';
-    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
     for (const p of rt.dust) {
-      ctx.globalAlpha = p.alpha * clamp(rt.wind.current * 2.6, 0.2, 1);
+      const a = p.alpha * boost * (ward ? 0.24 : 1);
+      ctx.globalAlpha = clamp(a, 0.04, 0.85);
+      // Fast wind-driven sand streak.
+      ctx.strokeStyle = ward ? 'rgba(180, 232, 224, 0.45)' : 'rgba(246, 206, 128, 0.72)';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x + p.len, p.y + 2);
+      ctx.lineTo(p.x + p.len * (0.9 + boost * 0.5), p.y + 3);
       ctx.stroke();
+
+      // Sand particle grain at leading tip.
+      ctx.fillStyle = ward ? '#b8f2ea' : '#ffe39e';
+      ctx.beginPath();
+      ctx.arc(p.x + p.len * (0.9 + boost * 0.5), p.y + 3, p.size || 1.8, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
+  }
+
+  function drawHaboobHazeAndWarning(rt) {
+    // Warm sandy haze layer across the temple during haboob winds.
+    if (rt.wind.hazeAlpha > 0.01) {
+      ctx.save();
+      const hazeGrad = ctx.createLinearGradient(0, 120, CANVAS_WIDTH, CANVAS_HEIGHT);
+      hazeGrad.addColorStop(0, `rgba(216, 152, 74, ${rt.wind.hazeAlpha * 0.45})`);
+      hazeGrad.addColorStop(0.55, `rgba(228, 168, 86, ${rt.wind.hazeAlpha * 0.78})`);
+      hazeGrad.addColorStop(1, `rgba(176, 108, 42, ${rt.wind.hazeAlpha})`);
+      ctx.fillStyle = hazeGrad;
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      ctx.restore();
+    }
+
+    // 4-second advance warning pill (or active gust badge).
+    if (rt.wind.warningActive || rt.wind.gustTimer > 0) {
+      ctx.save();
+      const shielded = rt.charms.skyWard.active;
+      const isGust = rt.wind.gustTimer > 0;
+      const msg = isGust
+        ? (shielded ? 'HABOOB GUST · SHIELDED BY SKY WARD' : 'HABOOB GUST! MIRRORS DEFLECTED')
+        : (shielded
+          ? `HABOOB IN ${rt.wind.warningRemaining.toFixed(1)}s · SKY WARD ACTIVE`
+          : `HABOOB IN ${rt.wind.warningRemaining.toFixed(1)}s · PRESS [E] SKY WARD`);
+      const pillW = 360;
+      const px = CANVAS_WIDTH * 0.5 - pillW / 2;
+      const py = 72;
+
+      ctx.fillStyle = isGust
+        ? (shielded ? 'rgba(18, 62, 62, 0.86)' : 'rgba(92, 34, 16, 0.88)')
+        : (shielded ? 'rgba(18, 56, 56, 0.82)' : 'rgba(66, 36, 12, 0.86)');
+      ctx.strokeStyle = shielded ? '#7ce6d7' : '#ffbd69';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(px, py, pillW, 28, 14) : ctx.rect(px, py, pillW, 28);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 12px "Barlow", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = shielded ? '#c6fff6' : '#ffe6a8';
+      ctx.fillText(msg, CANVAS_WIDTH * 0.5, py + 14.5);
+      ctx.restore();
+    }
   }
 
   function drawSolarArcGuide(rt) {
@@ -3127,15 +3280,15 @@
           : 'USED';
     drawPill(741, 148, 'SUN LOCK [Q]', slText, sl.active ? '#ffe6a3' : pal.hudBorder);
 
-    // Sky Ward (E) status pill.
+    // Sky Ward (E) status pill: shows ON <time>, READY (1), or USED.
     const sw = rt.charms.skyWard;
     const swText = !sw.available
       ? '—'
       : sw.active
-        ? `ON ${Math.ceil(sw.remaining)}s`
-        : sw.cooldown > 0
-          ? `CD ${Math.ceil(sw.cooldown)}s`
-          : 'READY';
+        ? `ON ${sw.remaining.toFixed(1)}s`
+        : sw.usesLeft > 0
+          ? `READY (${sw.usesLeft})`
+          : 'USED';
     drawPill(901, 148, 'SKY WARD [E]', swText, sw.active ? '#7ce6d7' : pal.hudBorder);
 
     ctx.restore();
@@ -3243,6 +3396,16 @@
       drawMenuOverlay(pal);
     } else {
       const crystalGlow = clamp(rt.heartCharge * 0.7 + (rt.awakenedCount / Math.max(1, rt.glyphs.length)) * 0.3, 0, 1);
+      const shaking = rt.wind.shakeTimer > 0 && !rt.charms.skyWard.active;
+      const shakeMag = shaking ? rt.wind.shakeTimer * 8 : 0;
+      const shakeX = shaking ? Math.sin(rt.timeElapsed * 55) * shakeMag : 0;
+      const shakeY = shaking ? Math.cos(rt.timeElapsed * 68) * shakeMag * 0.65 : 0;
+
+      ctx.save();
+      if (shaking) {
+        ctx.translate(shakeX, shakeY);
+      }
+
       drawSky(pal, rt.sun.x, rt.sun.y, rt.sun.eclipseFactor, rt.sun.progress, level.skyPreset);
       drawSolarArcGuide(rt);
       drawStaticLayer(pal, state.theme);
@@ -3292,8 +3455,11 @@
       drawRipples(rt);
       drawSparks(rt);
       drawHeartCrystal(rt.heartCharge, rt.glyphs, rt.awakenedCount);
+      drawHaboobHazeAndWarning(rt);
       drawCrosshair(rt);
       drawPlayHUD(pal);
+
+      ctx.restore();
     }
 
     drawCornerGlyphMarks(pal);
@@ -3392,6 +3558,14 @@
       sunLockTrackedGlyph: state.runtime.charms.sunLock.trackedGlyphIndex,
       sunLockTrackedMirror: state.runtime.charms.sunLock.trackedMirrorIndex,
       skyWardActive: state.runtime.charms.skyWard.active,
+      skyWardUsesLeft: state.runtime.charms.skyWard.usesLeft,
+      windWarningActive: state.runtime.wind.warningActive,
+      windWarningRemaining: state.runtime.wind.warningRemaining,
+      windGustCount: state.runtime.wind.gustCount,
+      windNextGustAt: state.runtime.wind.nextGustAt,
+      windShakeTimer: state.runtime.wind.shakeTimer,
+      windHazeAlpha: state.runtime.wind.hazeAlpha,
+      windLastDeflections: state.runtime.wind.lastDeflectionDegs,
       ripplesCount: state.runtime.ripples.length,
       sparksCount: state.runtime.sparks.length,
       glyphStates: state.runtime.glyphs.map((g) => ({
