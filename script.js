@@ -1428,177 +1428,516 @@
     }
   }
 
-  function drawDunes(pal, sunX = CANVAS_WIDTH * 0.5) {
-    // 1. Distant hazy golden sand dunes on the horizon.
-    const farGrad = ctx.createLinearGradient(0, 428, 0, 560);
-    farGrad.addColorStop(0, state.theme === 'dark' ? '#b87639' : '#dfb06d');
+  /* ----------------------- Offscreen Static Artwork Cache ----------------------- */
+
+  const staticCache = {
+    canvas: null,
+    ctx: null,
+    theme: null,
+    rebuilds: 0
+  };
+
+  const OBELISKS = Object.freeze([
+    Object.freeze({ x: 192, baseY: 588, height: 186, baseW: 26, topW: 14, side: 'left' }),
+    Object.freeze({ x: 422, baseY: 588, height: 152, baseW: 22, topW: 12, side: 'left' }),
+    Object.freeze({ x: 858, baseY: 588, height: 152, baseW: 22, topW: 12, side: 'right' }),
+    Object.freeze({ x: 1088, baseY: 588, height: 186, baseW: 26, topW: 14, side: 'right' })
+  ]);
+
+  const SUNWELL_POOL = Object.freeze({
+    cx: 640,
+    cy: 628,
+    rimRx: 170,
+    rimRy: 55,
+    waterRx: 150,
+    waterRy: 43
+  });
+
+  function renderStaticDunes(c, pal, theme) {
+    // 1. Distant hazy golden sand dunes.
+    const farGrad = c.createLinearGradient(0, 428, 0, 560);
+    farGrad.addColorStop(0, theme === 'dark' ? '#b87639' : '#dfb06d');
     farGrad.addColorStop(1, pal.duneFar);
-    ctx.fillStyle = farGrad;
-    ctx.beginPath();
-    ctx.moveTo(0, 488);
-    ctx.quadraticCurveTo(180, 434, 385, 474);
-    ctx.quadraticCurveTo(590, 514, 795, 452);
-    ctx.quadraticCurveTo(1000, 396, 1170, 456);
-    ctx.lineTo(CANVAS_WIDTH, 470);
-    ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT);
-    ctx.lineTo(0, CANVAS_HEIGHT);
-    ctx.closePath();
-    ctx.fill();
+    c.fillStyle = farGrad;
+    c.beginPath();
+    c.moveTo(0, 488);
+    c.quadraticCurveTo(180, 434, 385, 474);
+    c.quadraticCurveTo(590, 514, 795, 452);
+    c.quadraticCurveTo(1000, 396, 1170, 456);
+    c.lineTo(CANVAS_WIDTH, 470);
+    c.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT);
+    c.lineTo(0, CANVAS_HEIGHT);
+    c.closePath();
+    c.fill();
 
-    // Sunlit horizon dune crest highlight.
-    ctx.save();
-    ctx.strokeStyle = state.theme === 'dark' ? 'rgba(255, 224, 152, 0.28)' : 'rgba(255, 246, 208, 0.52)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, 488);
-    ctx.quadraticCurveTo(180, 434, 385, 474);
-    ctx.quadraticCurveTo(590, 514, 795, 452);
-    ctx.quadraticCurveTo(1000, 396, 1170, 456);
-    ctx.lineTo(CANVAS_WIDTH, 470);
-    ctx.stroke();
-    ctx.restore();
+    c.save();
+    c.strokeStyle = theme === 'dark' ? 'rgba(255, 224, 152, 0.28)' : 'rgba(255, 246, 208, 0.52)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(0, 488);
+    c.quadraticCurveTo(180, 434, 385, 474);
+    c.quadraticCurveTo(590, 514, 795, 452);
+    c.quadraticCurveTo(1000, 396, 1170, 456);
+    c.lineTo(CANVAS_WIDTH, 470);
+    c.stroke();
+    c.restore();
 
-    // 2. Mid dune ridge with shaded leeward face & subtle sand-dune crest.
-    const midGrad = ctx.createLinearGradient(0, 488, 0, 610);
-    midGrad.addColorStop(0, state.theme === 'dark' ? '#955a27' : '#c98e49');
+    // 2. Mid dune ridge.
+    const midGrad = c.createLinearGradient(0, 488, 0, 610);
+    midGrad.addColorStop(0, theme === 'dark' ? '#955a27' : '#c98e49');
     midGrad.addColorStop(1, pal.duneMid);
-    ctx.fillStyle = midGrad;
-    ctx.beginPath();
-    ctx.moveTo(0, 528);
-    ctx.quadraticCurveTo(220, 476, 468, 534);
-    ctx.quadraticCurveTo(730, 588, 995, 502);
-    ctx.quadraticCurveTo(1145, 458, CANVAS_WIDTH, 512);
-    ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT);
-    ctx.lineTo(0, CANVAS_HEIGHT);
-    ctx.closePath();
-    ctx.fill();
+    c.fillStyle = midGrad;
+    c.beginPath();
+    c.moveTo(0, 528);
+    c.quadraticCurveTo(220, 476, 468, 534);
+    c.quadraticCurveTo(730, 588, 995, 502);
+    c.quadraticCurveTo(1145, 458, CANVAS_WIDTH, 512);
+    c.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT);
+    c.lineTo(0, CANVAS_HEIGHT);
+    c.closePath();
+    c.fill();
 
     // Shaded slip face on far right mid-dune.
-    ctx.fillStyle = state.theme === 'dark' ? 'rgba(42, 22, 10, 0.28)' : 'rgba(92, 52, 18, 0.16)';
-    ctx.beginPath();
-    ctx.moveTo(995, 502);
-    ctx.quadraticCurveTo(1110, 535, CANVAS_WIDTH, 560);
-    ctx.lineTo(CANVAS_WIDTH, 600);
-    ctx.lineTo(860, 600);
-    ctx.closePath();
-    ctx.fill();
+    c.fillStyle = theme === 'dark' ? 'rgba(42, 22, 10, 0.28)' : 'rgba(92, 52, 18, 0.16)';
+    c.beginPath();
+    c.moveTo(995, 502);
+    c.quadraticCurveTo(1110, 535, CANVAS_WIDTH, 560);
+    c.lineTo(CANVAS_WIDTH, 600);
+    c.lineTo(860, 600);
+    c.closePath();
+    c.fill();
 
-    // 3. Sweeping foreground dune shoulders flanking the temple courtyard.
-    ctx.fillStyle = state.theme === 'dark' ? '#5e3718' : '#9c642e';
-    ctx.beginPath();
-    ctx.moveTo(0, 566);
-    ctx.quadraticCurveTo(150, 524, 300, 588);
-    ctx.lineTo(0, 588);
-    ctx.closePath();
-    ctx.fill();
+    // 3. Sweeping foreground dune shoulders flanking the courtyard.
+    c.fillStyle = theme === 'dark' ? '#5e3718' : '#9c642e';
+    c.beginPath();
+    c.moveTo(0, 566);
+    c.quadraticCurveTo(150, 524, 300, 588);
+    c.lineTo(0, 588);
+    c.closePath();
+    c.fill();
 
-    ctx.beginPath();
-    ctx.moveTo(CANVAS_WIDTH, 562);
-    ctx.quadraticCurveTo(1120, 520, 980, 588);
-    ctx.lineTo(CANVAS_WIDTH, 588);
-    ctx.closePath();
-    ctx.fill();
+    c.beginPath();
+    c.moveTo(CANVAS_WIDTH, 562);
+    c.quadraticCurveTo(1120, 520, 980, 588);
+    c.lineTo(CANVAS_WIDTH, 588);
+    c.closePath();
+    c.fill();
 
-    // Subtle wind-rippled curves on the mid dunes.
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255, 228, 168, 0.12)';
-    ctx.lineWidth = 1;
+    // Wind-rippled curves on the mid dunes.
+    c.save();
+    c.strokeStyle = 'rgba(255, 228, 168, 0.12)';
+    c.lineWidth = 1;
     for (let r = 0; r < 4; r++) {
       const y = 516 + r * 14;
-      ctx.beginPath();
-      ctx.moveTo(80 + r * 28, y);
-      ctx.quadraticCurveTo(260 + r * 12, y - 6, 420 + r * 18, y + 4);
-      ctx.stroke();
+      c.beginPath();
+      c.moveTo(80 + r * 28, y);
+      c.quadraticCurveTo(260 + r * 12, y - 6, 420 + r * 18, y + 4);
+      c.stroke();
 
-      ctx.beginPath();
-      ctx.moveTo(810 - r * 18, y + 4);
-      ctx.quadraticCurveTo(960, y - 8, 1140 - r * 22, y + 2);
-      ctx.stroke();
+      c.beginPath();
+      c.moveTo(810 - r * 18, y + 4);
+      c.quadraticCurveTo(960, y - 8, 1140 - r * 22, y + 2);
+      c.stroke();
     }
-    ctx.restore();
-
-    // 4. Sandstone temple courtyard floor with warm sunward gradient.
-    const floor = ctx.createLinearGradient(0, 588, 0, CANVAS_HEIGHT);
-    floor.addColorStop(0, pal.floorTop);
-    floor.addColorStop(1, pal.floorBottom);
-    ctx.fillStyle = floor;
-    ctx.fillRect(0, 588, CANVAS_WIDTH, CANVAS_HEIGHT - 588);
-
-    // Subtle sun glow streak across the courtyard stones.
-    const sunSpill = ctx.createRadialGradient(sunX * 0.5 + 320, 594, 18, sunX * 0.5 + 320, 620, 340);
-    sunSpill.addColorStop(0, 'rgba(255, 214, 132, 0.16)');
-    sunSpill.addColorStop(1, 'rgba(255, 214, 132, 0)');
-    ctx.fillStyle = sunSpill;
-    ctx.fillRect(0, 588, CANVAS_WIDTH, CANVAS_HEIGHT - 588);
-
-    // Carved perspective paving seams.
-    ctx.strokeStyle = pal.seam;
-    ctx.lineWidth = 1.5;
-    for (let x = 60; x < CANVAS_WIDTH; x += 116) {
-      ctx.beginPath();
-      ctx.moveTo(x, 588);
-      ctx.lineTo(x + (x - CANVAS_WIDTH * 0.5) * 0.19, CANVAS_HEIGHT);
-      ctx.stroke();
-    }
-    for (const fy of [618, 658, 700]) {
-      ctx.beginPath();
-      ctx.moveTo(0, fy);
-      ctx.lineTo(CANVAS_WIDTH, fy);
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.moveTo(0, 588);
-    ctx.lineTo(CANVAS_WIDTH, 588);
-    ctx.stroke();
+    c.restore();
   }
 
-  function drawTempleSilhouette(pal, sunX = CANVAS_WIDTH * 0.5, crystalGlow = 0) {
+  function renderPerspectiveStoneFloor(c, pal, theme) {
+    const floorTop = 588;
+    const vanishX = CANVAS_WIDTH * 0.5;
+    const vanishY = 410;
+    const courses = [588, 601, 616, 634, 656, 682, 720];
+    const colCount = 12;
+
+    const projectX = (topX, y) => {
+      const t = (y - vanishY) / (floorTop - vanishY);
+      return vanishX + (topX - vanishX) * t;
+    };
+
+    // Base sandstone floor gradient.
+    const floor = c.createLinearGradient(0, floorTop, 0, CANVAS_HEIGHT);
+    floor.addColorStop(0, pal.floorTop);
+    floor.addColorStop(1, pal.floorBottom);
+    c.fillStyle = floor;
+    c.fillRect(0, floorTop, CANVAS_WIDTH, CANVAS_HEIGHT - floorTop);
+
+    // Individual alternating carved flagstones in true perspective.
+    for (let row = 0; row < courses.length - 1; row++) {
+      const y0 = courses[row];
+      const y1 = courses[row + 1];
+      const stagger = (row % 2) * 0.5;
+
+      for (let col = -2; col < colCount + 2; col++) {
+        const topLeft = ((col + stagger) / colCount) * CANVAS_WIDTH;
+        const topRight = ((col + 1 + stagger) / colCount) * CANVAS_WIDTH;
+        const x0 = projectX(topLeft, y0);
+        const x1 = projectX(topRight, y0);
+        const x2 = projectX(topRight, y1);
+        const x3 = projectX(topLeft, y1);
+
+        const tone = ((row * 7 + col * 3) & 3);
+        if (tone === 0) {
+          c.fillStyle = theme === 'dark' ? 'rgba(255, 224, 160, 0.055)' : 'rgba(255, 244, 210, 0.14)';
+        } else if (tone === 2) {
+          c.fillStyle = theme === 'dark' ? 'rgba(18, 10, 4, 0.14)' : 'rgba(84, 48, 18, 0.09)';
+        } else {
+          continue;
+        }
+
+        c.beginPath();
+        c.moveTo(x0, y0);
+        c.lineTo(x1, y0);
+        c.lineTo(x2, y1);
+        c.lineTo(x3, y1);
+        c.closePath();
+        c.fill();
+      }
+    }
+
+    // Radiating perspective stone seams converging to horizon vanishing point.
+    c.save();
+    c.strokeStyle = pal.seam;
+    c.lineWidth = 1.4;
+    for (let col = -2; col <= colCount + 2; col++) {
+      const topX = (col / colCount) * CANVAS_WIDTH;
+      const botX = projectX(topX, CANVAS_HEIGHT);
+      c.beginPath();
+      c.moveTo(topX, floorTop);
+      c.lineTo(botX, CANVAS_HEIGHT);
+      c.stroke();
+    }
+
+    // Foreshortened horizontal course lines + crisp bevel edge highlights.
+    for (let r = 0; r < courses.length - 1; r++) {
+      const cy = courses[r];
+      c.strokeStyle = r === 0 ? pal.ring : pal.seam;
+      c.lineWidth = r === 0 ? 2 : 1.4;
+      c.beginPath();
+      c.moveTo(0, cy);
+      c.lineTo(CANVAS_WIDTH, cy);
+      c.stroke();
+
+      c.strokeStyle = 'rgba(255, 232, 178, 0.08)';
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(0, cy + 1.5);
+      c.lineTo(CANVAS_WIDTH, cy + 1.5);
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function renderObelisk(c, ob, pal, theme) {
+    const { x, baseY, height, baseW, topW, side } = ob;
+    const topY = baseY - height;
+    const tipY = topY - 26;
+    const halfBase = baseW * 0.5;
+    const halfTop = topW * 0.5;
+
+    // Stepped sandstone plinth.
+    c.fillStyle = pal.pylon;
+    c.fillRect(x - halfBase - 12, baseY - 12, baseW + 24, 12);
+    c.fillStyle = pal.pylonCornice;
+    c.fillRect(x - halfBase - 7, baseY - 22, baseW + 14, 10);
+
+    // Tapered shaft split into sunlit center-facing facet & shaded outer facet.
+    const litColor = theme === 'dark' ? '#6d4423' : '#ae7136';
+    const shadeColor = theme === 'dark' ? '#3f2410' : '#70441f';
+
+    // Left facet.
+    c.fillStyle = side === 'left' ? shadeColor : litColor;
+    c.beginPath();
+    c.moveTo(x - halfBase, baseY - 22);
+    c.lineTo(x, baseY - 22);
+    c.lineTo(x, topY);
+    c.lineTo(x - halfTop, topY);
+    c.closePath();
+    c.fill();
+
+    // Right facet.
+    c.fillStyle = side === 'left' ? litColor : shadeColor;
+    c.beginPath();
+    c.moveTo(x, baseY - 22);
+    c.lineTo(x + halfBase, baseY - 22);
+    c.lineTo(x + halfTop, topY);
+    c.lineTo(x, topY);
+    c.closePath();
+    c.fill();
+
+    // Central carved hieroglyphic seam and horizontal glyph ticks.
+    c.save();
+    c.strokeStyle = 'rgba(246, 213, 152, 0.28)';
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.moveTo(x, baseY - 28);
+    c.lineTo(x, topY + 6);
+    c.stroke();
+
+    c.fillStyle = 'rgba(255, 224, 152, 0.34)';
+    for (let gy = topY + 20; gy < baseY - 36; gy += 22) {
+      c.fillRect(x - 4, gy, 8, 2.5);
+      c.fillRect(x - 2.5, gy + 6, 5, 2);
+    }
+    c.restore();
+
+    // Gilded pyramidion cap catching sunlight.
+    const capLit = '#ffe394';
+    const capShade = '#b8762a';
+    c.fillStyle = side === 'left' ? capShade : capLit;
+    c.beginPath();
+    c.moveTo(x - halfTop, topY);
+    c.lineTo(x, topY);
+    c.lineTo(x, tipY);
+    c.closePath();
+    c.fill();
+
+    c.fillStyle = side === 'left' ? capLit : capShade;
+    c.beginPath();
+    c.moveTo(x, topY);
+    c.lineTo(x + halfTop, topY);
+    c.lineTo(x, tipY);
+    c.closePath();
+    c.fill();
+  }
+
+  function renderOvalSunwellPool(c, pal, theme) {
+    const { cx, cy, rimRx, rimRy, waterRx, waterRy } = SUNWELL_POOL;
+
+    // Outer shadow apron grounding the pool rim into the stone floor.
+    c.save();
+    c.fillStyle = 'rgba(18, 10, 4, 0.42)';
+    c.beginPath();
+    c.ellipse(cx, cy + 5, rimRx + 10, rimRy + 6, 0, 0, Math.PI * 2);
+    c.fill();
+
+    // Raised carved sandstone coping rim.
+    const rimGrad = c.createLinearGradient(cx, cy - rimRy, cx, cy + rimRy);
+    rimGrad.addColorStop(0, pal.pillarCap);
+    rimGrad.addColorStop(0.5, pal.pylonCornice);
+    rimGrad.addColorStop(1, pal.pylon);
+    c.fillStyle = rimGrad;
+    c.beginPath();
+    c.ellipse(cx, cy, rimRx, rimRy, 0, 0, Math.PI * 2);
+    c.fill();
+
+    c.strokeStyle = 'rgba(255, 232, 174, 0.34)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.ellipse(cx, cy, rimRx - 2, rimRy - 1.5, 0, 0, Math.PI * 2);
+    c.stroke();
+
+    // 12 carved golden meridian/rune ticks around the oval rim.
+    c.strokeStyle = 'rgba(255, 224, 148, 0.46)';
+    c.lineWidth = 1.6;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI * 2) / 12;
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * (waterRx + 4), cy + Math.sin(a) * (waterRy + 2));
+      c.lineTo(cx + Math.cos(a) * (rimRx - 5), cy + Math.sin(a) * (rimRy - 3));
+      c.stroke();
+    }
+
+    // Inner recessed oval sacred water basin.
+    const waterGrad = c.createRadialGradient(cx, cy - 6, 12, cx, cy, waterRx);
+    if (theme === 'dark') {
+      waterGrad.addColorStop(0.0, '#1f6a74');
+      waterGrad.addColorStop(0.52, '#133e4c');
+      waterGrad.addColorStop(1.0, '#0a1f29');
+    } else {
+      waterGrad.addColorStop(0.0, '#3ca0ab');
+      waterGrad.addColorStop(0.55, '#1e6978');
+      waterGrad.addColorStop(1.0, '#103c4a');
+    }
+    c.fillStyle = waterGrad;
+    c.beginPath();
+    c.ellipse(cx, cy + 1, waterRx, waterRy, 0, 0, Math.PI * 2);
+    c.fill();
+
+    // Inner shadowed stone lip overhanging the water.
+    c.strokeStyle = 'rgba(12, 8, 4, 0.58)';
+    c.lineWidth = 3.5;
+    c.beginPath();
+    c.ellipse(cx, cy + 1, waterRx, waterRy, 0, 0, Math.PI * 2);
+    c.stroke();
+
+    // Central sunken plinth island supporting the Heart Crystal.
+    c.fillStyle = pal.pylon;
+    c.beginPath();
+    c.ellipse(cx, cy + 8, 46, 14, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = pal.pylonCornice;
+    c.beginPath();
+    c.ellipse(cx, cy + 3, 36, 10, 0, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = 'rgba(255, 224, 152, 0.45)';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.ellipse(cx, cy + 3, 36, 10, 0, 0, Math.PI * 2);
+    c.stroke();
+
+    c.restore();
+  }
+
+  function renderStaticTemple(c, pal, theme) {
     const drawPylon = (x, mirrorDir) => {
       const topLeftX = mirrorDir > 0 ? x + 26 : x - 152;
       const topWidth = 126;
 
-      // Battered sandstone pylon body.
-      ctx.fillStyle = pal.pylon;
-      ctx.beginPath();
-      ctx.moveTo(x, 588);
-      ctx.lineTo(x + 26 * mirrorDir, 326);
-      ctx.lineTo(x + 152 * mirrorDir, 326);
-      ctx.lineTo(x + 178 * mirrorDir, 588);
-      ctx.closePath();
-      ctx.fill();
+      c.fillStyle = pal.pylon;
+      c.beginPath();
+      c.moveTo(x, 588);
+      c.lineTo(x + 26 * mirrorDir, 326);
+      c.lineTo(x + 152 * mirrorDir, 326);
+      c.lineTo(x + 178 * mirrorDir, 588);
+      c.closePath();
+      c.fill();
 
-      // Sunward rim highlight.
+      c.fillStyle = pal.pylonCornice;
+      c.fillRect(topLeftX - 10, 310, topWidth + 20, 16);
+      c.fillRect(topLeftX - 4, 326, topWidth + 8, 8);
+
+      c.fillStyle = 'rgba(246, 213, 152, 0.14)';
+      c.fillRect(topLeftX + 6, 356, topWidth - 12, 5);
+      c.fillRect(topLeftX + 2, 412, topWidth - 4, 4);
+
+      c.fillStyle = pal.pylonNiche;
+      c.fillRect(topLeftX + 42, 392, 42, 196);
+    };
+
+    drawPylon(16, 1);
+    drawPylon(CANVAS_WIDTH - 16, -1);
+
+    // Fluted sandstone colonnade pillars.
+    const drawPillar = (px, topY, height, width) => {
+      c.fillStyle = pal.pillar;
+      c.fillRect(px, topY, width, height);
+
+      c.save();
+      c.strokeStyle = 'rgba(24, 12, 4, 0.25)';
+      c.lineWidth = 1.2;
+      for (let f = 1; f <= 3; f++) {
+        const fx = px + (width * f) / 4;
+        c.beginPath();
+        c.moveTo(fx, topY + 6);
+        c.lineTo(fx, topY + height - 6);
+        c.stroke();
+      }
+      c.restore();
+
+      c.fillStyle = pal.pillarCap;
+      c.beginPath();
+      c.moveTo(px - 8, topY - 8);
+      c.lineTo(px + width + 8, topY - 8);
+      c.lineTo(px + width + 2, topY + 6);
+      c.lineTo(px - 2, topY + 6);
+      c.closePath();
+      c.fill();
+      c.fillRect(px - 10, topY - 14, width + 20, 7);
+
+      c.fillStyle = pal.pillarCap;
+      c.fillRect(px - 6, topY + height - 8, width + 12, 8);
+      c.fillStyle = pal.pylon;
+      c.fillRect(px - 10, topY + height, width + 20, 7);
+    };
+
+    c.fillStyle = pal.pylonCornice;
+    c.fillRect(216, 412, 160, 14);
+    c.fillRect(904, 412, 160, 14);
+    c.fillStyle = 'rgba(255, 228, 162, 0.18)';
+    c.fillRect(216, 412, 160, 3);
+    c.fillRect(904, 412, 160, 3);
+
+    drawPillar(228, 434, 147, 36);
+    drawPillar(328, 434, 147, 36);
+    drawPillar(916, 434, 147, 36);
+    drawPillar(1016, 434, 147, 36);
+
+    c.fillStyle = pal.pylon;
+    c.fillRect(264, 548, 64, 40);
+    c.fillRect(952, 548, 64, 40);
+
+    // Distant back terrace plinth behind the oval sunwell pool.
+    c.fillStyle = pal.pylon;
+    c.fillRect(508, 568, 264, 20);
+    c.fillStyle = pal.pylonCornice;
+    c.fillRect(538, 550, 204, 18);
+    c.fillStyle = pal.pillarCap;
+    c.fillRect(574, 536, 132, 14);
+
+    // Render all four sandstone obelisks symmetrically framing the temple.
+    for (const ob of OBELISKS) {
+      renderObelisk(c, ob, pal, theme);
+    }
+  }
+
+  function renderStaticArtworkTo(targetCtx, pal, theme) {
+    renderStaticDunes(targetCtx, pal, theme);
+    renderPerspectiveStoneFloor(targetCtx, pal, theme);
+    renderStaticTemple(targetCtx, pal, theme);
+    renderOvalSunwellPool(targetCtx, pal, theme);
+  }
+
+  function ensureStaticCache(pal, theme) {
+    if (staticCache.canvas && staticCache.theme === theme) {
+      return true;
+    }
+    try {
+      if (!staticCache.canvas && document.createElement) {
+        const off = document.createElement('canvas');
+        off.width = CANVAS_WIDTH;
+        off.height = CANVAS_HEIGHT;
+        const offCtx = off.getContext ? off.getContext('2d') : null;
+        if (!offCtx) return false;
+        staticCache.canvas = off;
+        staticCache.ctx = offCtx;
+      }
+      if (!staticCache.canvas || !staticCache.ctx) return false;
+
+      staticCache.ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      renderStaticArtworkTo(staticCache.ctx, pal, theme);
+      staticCache.theme = theme;
+      staticCache.rebuilds += 1;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function drawStaticLayer(pal, theme) {
+    if (ensureStaticCache(pal, theme) && ctx.drawImage) {
+      ctx.drawImage(staticCache.canvas, 0, 0);
+    } else {
+      renderStaticArtworkTo(ctx, pal, theme);
+    }
+  }
+
+  function drawDynamicTempleAndPool(sunX, crystalGlow) {
+    const t = state.menuElapsed + state.runtime.timeElapsed;
+    const { cx, cy, waterRx, waterRy } = SUNWELL_POOL;
+
+    // Moving sun spill across the perspective courtyard stones.
+    const sunSpill = ctx.createRadialGradient(sunX * 0.5 + 320, 594, 18, sunX * 0.5 + 320, 620, 340);
+    sunSpill.addColorStop(0, 'rgba(255, 214, 132, 0.14)');
+    sunSpill.addColorStop(1, 'rgba(255, 214, 132, 0)');
+    ctx.fillStyle = sunSpill;
+    ctx.fillRect(0, 588, CANVAS_WIDTH, CANVAS_HEIGHT - 588);
+
+    // Sunward rim highlights on pylons & obelisk pyramidion glint.
+    ctx.save();
+    for (const [x, mirrorDir] of [[16, 1], [CANVAS_WIDTH - 16, -1]]) {
+      const topLeftX = mirrorDir > 0 ? x + 26 : x - 152;
       const facingSun = (mirrorDir > 0 && sunX > 180) || (mirrorDir < 0 && sunX < 1100);
       if (facingSun) {
-        ctx.save();
         ctx.strokeStyle = 'rgba(255, 224, 152, 0.28)';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(x + 152 * mirrorDir, 326);
         ctx.lineTo(x + 178 * mirrorDir, 588);
         ctx.stroke();
-        ctx.restore();
       }
-
-      // Stepped cornice & lintel cap.
-      ctx.fillStyle = pal.pylonCornice;
-      ctx.fillRect(topLeftX - 10, 310, topWidth + 20, 16);
-      ctx.fillRect(topLeftX - 4, 326, topWidth + 8, 8);
-
-      // Horizontal carved frieze bands.
-      ctx.fillStyle = 'rgba(246, 213, 152, 0.14)';
-      ctx.fillRect(topLeftX + 6, 356, topWidth - 12, 5);
-      ctx.fillRect(topLeftX + 2, 412, topWidth - 4, 4);
-
-      // Recessed sanctuary doorway niche.
-      ctx.fillStyle = pal.pylonNiche;
-      ctx.fillRect(topLeftX + 42, 392, 42, 196);
-
-      // Carved solar emblem relief above the doorway.
       const emblemX = topLeftX + 63;
       const emblemY = 374;
-      ctx.save();
-      ctx.strokeStyle = `rgba(255, 228, 158, ${0.28 + crystalGlow * 0.42})`;
+      ctx.strokeStyle = `rgba(255, 228, 158, ${0.28 + crystalGlow * 0.48})`;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(emblemX, emblemY, 10, 0, Math.PI * 2);
@@ -1609,104 +1948,60 @@
       ctx.moveTo(emblemX + 13, emblemY);
       ctx.lineTo(emblemX + 24, emblemY);
       ctx.stroke();
-      ctx.restore();
-    };
+    }
 
-    drawPylon(16, 1);
-    drawPylon(CANVAS_WIDTH - 16, -1);
-
-    // Pillared colonnade helper (fluted sandstone shafts + lotus capitals + plinths).
-    const drawPillar = (px, topY, height, width) => {
-      // Architrave/capital shadow.
-      ctx.fillStyle = pal.pillar;
-      ctx.fillRect(px, topY, width, height);
-
-      // Subtle vertical fluting lines.
-      ctx.save();
-      ctx.strokeStyle = 'rgba(24, 12, 4, 0.25)';
-      ctx.lineWidth = 1.2;
-      for (let f = 1; f <= 3; f++) {
-        const fx = px + (width * f) / 4;
+    // Subtle sunlit shimmer & awakened glow on the 4 obelisk caps.
+    for (const ob of OBELISKS) {
+      const tipY = ob.baseY - ob.height - 26;
+      if (crystalGlow > 0.1) {
+        const capGlow = ctx.createRadialGradient(ob.x, tipY + 6, 1, ob.x, tipY + 6, 18 + crystalGlow * 16);
+        capGlow.addColorStop(0, `rgba(255, 238, 178, ${0.25 + crystalGlow * 0.45})`);
+        capGlow.addColorStop(1, 'rgba(255, 238, 178, 0)');
+        ctx.fillStyle = capGlow;
         ctx.beginPath();
-        ctx.moveTo(fx, topY + 6);
-        ctx.lineTo(fx, topY + height - 6);
-        ctx.stroke();
+        ctx.arc(ob.x, tipY + 6, 18 + crystalGlow * 16, 0, Math.PI * 2);
+        ctx.fill();
       }
-      // Highlight edge facing the center/sun.
-      const sideX = px < CANVAS_WIDTH * 0.5 ? px + width - 3 : px + 1;
-      ctx.fillStyle = `rgba(255, 224, 152, ${0.18 + crystalGlow * 0.28})`;
-      ctx.fillRect(sideX, topY + 4, 2.5, height - 8);
-      ctx.restore();
+    }
+    ctx.restore();
 
-      // Lotus capital.
-      ctx.fillStyle = pal.pillarCap;
-      ctx.beginPath();
-      ctx.moveTo(px - 8, topY - 8);
-      ctx.lineTo(px + width + 8, topY - 8);
-      ctx.lineTo(px + width + 2, topY + 6);
-      ctx.lineTo(px - 2, topY + 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillRect(px - 10, topY - 14, width + 20, 7);
-
-      // Stepped plinth base.
-      ctx.fillStyle = pal.pillarCap;
-      ctx.fillRect(px - 6, topY + height - 8, width + 12, 8);
-      ctx.fillStyle = pal.pylon;
-      ctx.fillRect(px - 10, topY + height, width + 20, 7);
-    };
-
-    // Spanning stone architrave beams connecting flanking colonnade pairs.
-    ctx.fillStyle = pal.pylonCornice;
-    ctx.fillRect(216, 412, 160, 14);
-    ctx.fillRect(904, 412, 160, 14);
-    ctx.fillStyle = 'rgba(255, 228, 162, 0.18)';
-    ctx.fillRect(216, 412, 160, 3);
-    ctx.fillRect(904, 412, 160, 3);
-
-    // Outer & inner flanking pillared pairs.
-    drawPillar(228, 434, 147, 36);
-    drawPillar(328, 434, 147, 36);
-    drawPillar(916, 434, 147, 36);
-    drawPillar(1016, 434, 147, 36);
-
-    // Low carved temple parapet connecting pillars.
-    ctx.fillStyle = pal.pylon;
-    ctx.fillRect(264, 548, 64, 40);
-    ctx.fillRect(952, 548, 64, 40);
-
-    // Center stepped Sunwell altar pedestal.
-    ctx.fillStyle = pal.pylon;
-    ctx.fillRect(508, 568, 264, 20);
-    ctx.fillStyle = pal.pylonCornice;
-    ctx.fillRect(538, 550, 204, 18);
-    ctx.fillStyle = pal.pillarCap;
-    ctx.fillRect(574, 536, 132, 14);
-
-    // Floor sunwell concentric golden inlay rings.
+    // Animated water ripples & crystal reflection inside the oval sunwell pool.
     ctx.save();
     if (crystalGlow > 0.02) {
-      const floorAura = ctx.createRadialGradient(640, 594, 12, 640, 594, 195 + crystalGlow * 130);
-      floorAura.addColorStop(0, `rgba(255, 232, 152, ${0.14 + crystalGlow * 0.42})`);
-      floorAura.addColorStop(0.55, `rgba(124, 230, 215, ${0.06 + crystalGlow * 0.22})`);
-      floorAura.addColorStop(1, 'rgba(124, 230, 215, 0)');
-      ctx.fillStyle = floorAura;
+      const waterAura = ctx.createRadialGradient(cx, cy, 10, cx, cy, waterRx * (0.95 + crystalGlow * 0.25));
+      waterAura.addColorStop(0, `rgba(255, 240, 176, ${0.22 + crystalGlow * 0.52})`);
+      waterAura.addColorStop(0.55, `rgba(124, 230, 215, ${0.14 + crystalGlow * 0.34})`);
+      waterAura.addColorStop(1, 'rgba(124, 230, 215, 0)');
+      ctx.fillStyle = waterAura;
       ctx.beginPath();
-      ctx.ellipse(640, 596, 195 + crystalGlow * 130, 44 + crystalGlow * 22, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + 1, waterRx - 2, waterRy - 2, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.strokeStyle = crystalGlow > 0.1 ? `rgba(255, 236, 178, ${0.32 + crystalGlow * 0.56})` : pal.ring;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(640, 588, 126, 18, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      const p = (t * 0.28 + i * 0.33) % 1;
+      const rx = 44 + p * (waterRx - 52);
+      const ry = 13 + p * (waterRy - 16);
+      const a = (1 - p) * (0.24 + crystalGlow * 0.34);
+      ctx.strokeStyle = `rgba(166, 245, 238, ${a})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 2, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
-    ctx.strokeStyle = `rgba(124, 230, 215, ${0.12 + crystalGlow * 0.48})`;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.ellipse(640, 588, 154, 24, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    // Subtle shimmering horizontal sunlight reflection streaks across the water.
+    ctx.strokeStyle = `rgba(255, 244, 198, ${0.18 + crystalGlow * 0.32})`;
+    ctx.lineWidth = 1.3;
+    for (let s = 0; s < 5; s++) {
+      const sy = cy - 22 + s * 11;
+      const halfSpan = 28 + Math.sin(t * 2.1 + s * 1.4) * 16 + crystalGlow * 22;
+      const shiftX = (sunX - cx) * 0.08 + Math.cos(t * 1.5 + s) * 12;
+      ctx.beginPath();
+      ctx.moveTo(cx + shiftX - halfSpan, sy);
+      ctx.lineTo(cx + shiftX + halfSpan, sy);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -2146,15 +2441,15 @@
       }).length;
       const menuCrystal = clamp(0.18 + (cleared / LEVELS.length) * 0.82, 0.18, 1);
       drawSky(pal, sunX, sunY, level.eclipse.enabled ? 0.55 : 0, sunProgress);
-      drawDunes(pal, sunX);
-      drawTempleSilhouette(pal, sunX, menuCrystal * 0.55);
+      drawStaticLayer(pal, state.theme);
+      drawDynamicTempleAndPool(sunX, menuCrystal * 0.55);
       drawHeartCrystal(menuCrystal, [], 0);
       drawMenuOverlay(pal);
     } else {
       const crystalGlow = clamp(rt.heartCharge * 0.7 + (rt.awakenedCount / Math.max(1, rt.glyphs.length)) * 0.3, 0, 1);
       drawSky(pal, rt.sun.x, rt.sun.y, rt.sun.eclipseFactor, rt.sun.progress);
-      drawDunes(pal, rt.sun.x);
-      drawTempleSilhouette(pal, rt.sun.x, crystalGlow);
+      drawStaticLayer(pal, state.theme);
+      drawDynamicTempleAndPool(rt.sun.x, crystalGlow);
 
       // Incoming & reflected beams.
       for (const m of rt.mirrors) {
@@ -2232,6 +2527,12 @@
     getSelectedChapter: () => state.selectedChapterIndex + 1,
     getOpenPanel: () => state.openPanel,
     getFixedStepsTotal: () => state.fixedStepsTotal,
+    getObeliskCount: () => OBELISKS.length,
+    getStaticCacheInfo: () => ({
+      active: Boolean(staticCache.canvas),
+      theme: staticCache.theme,
+      rebuilds: staticCache.rebuilds
+    }),
     getRuntimeSnapshot: () => ({
       chapterId: state.runtime.chapterId,
       tickCount: state.runtime.tickCount,
