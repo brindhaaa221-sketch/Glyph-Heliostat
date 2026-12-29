@@ -16,6 +16,8 @@
   const MIRROR_CENTER_DEG = -90;
   const MIRROR_SPREAD_DEG = 25;
   const GLYPH_RADIUS = 36;
+  const GLYPH_CHARGE_MAX = 100;
+  const GLYPH_CHARGE_PER_BEAM = 20;
 
   const GAME_TITLE = 'GLYPH HELIOSTAT';
   const GAME_SUBTITLE = 'Catch the sun in your mission, wake glyph stones before the eclipse';
@@ -55,7 +57,7 @@
       summary: '2 mirrors, 2 stationary glyphs at dawn',
       duration: 90,
       parSeconds: 45,
-      chargeRate: 0.42,
+      chargeRate: GLYPH_CHARGE_PER_BEAM,
       decayRate: 0,
       sunArc: Object.freeze({ startX: 250, endX: 1030, apexY: 122, horizonDrop: 58 }),
       wind: Object.freeze({ enabled: false, baseStrength: 0, gustStrength: 0, gustPeriod: 0 }),
@@ -77,7 +79,7 @@
       summary: 'Moving glyphs · introduces Sun Lock (Q)',
       duration: 95,
       parSeconds: 55,
-      chargeRate: 0.38,
+      chargeRate: GLYPH_CHARGE_PER_BEAM,
       decayRate: 0,
       sunArc: Object.freeze({ startX: 220, endX: 1060, apexY: 118, horizonDrop: 72 }),
       wind: Object.freeze({ enabled: false, baseStrength: 0, gustStrength: 0, gustPeriod: 0 }),
@@ -99,8 +101,8 @@
       summary: '3 mirrors · moving glyphs lose charge unlit',
       duration: 105,
       parSeconds: 65,
-      chargeRate: 0.36,
-      decayRate: 0.055,
+      chargeRate: GLYPH_CHARGE_PER_BEAM,
+      decayRate: 5.5,
       sunArc: Object.freeze({ startX: 200, endX: 1080, apexY: 118, horizonDrop: 82 }),
       wind: Object.freeze({ enabled: false, baseStrength: 0, gustStrength: 0, gustPeriod: 0 }),
       clouds: Object.freeze([]),
@@ -123,8 +125,8 @@
       summary: 'Wind shifts mirrors · introduces Sky Ward (E)',
       duration: 115,
       parSeconds: 75,
-      chargeRate: 0.35,
-      decayRate: 0.058,
+      chargeRate: GLYPH_CHARGE_PER_BEAM,
+      decayRate: 5.8,
       sunArc: Object.freeze({ startX: 190, endX: 1090, apexY: 120, horizonDrop: 92 }),
       wind: Object.freeze({ enabled: true, baseStrength: 0.09, gustStrength: 0.24, gustPeriod: 7.5 }),
       clouds: Object.freeze([]),
@@ -147,8 +149,8 @@
       summary: '4 moving glyphs, strong wind, clouds & eclipse',
       duration: 135,
       parSeconds: 90,
-      chargeRate: 0.37,
-      decayRate: 0.052,
+      chargeRate: GLYPH_CHARGE_PER_BEAM,
+      decayRate: 5.2,
       sunArc: Object.freeze({ startX: 180, endX: 1100, apexY: 116, horizonDrop: 98 }),
       wind: Object.freeze({ enabled: true, baseStrength: 0.13, gustStrength: 0.34, gustPeriod: 6.2 }),
       clouds: Object.freeze([
@@ -421,9 +423,11 @@
       speed: g.speed,
       phase: g.phase,
       symbol: g.symbol,
-      charge: 0,
+      charge: 0, // 0..100
       awakened: false,
+      wakeFlash: 0,
       lit: false,
+      litBeams: 0,
       litIntensity: 0
     }));
 
@@ -493,6 +497,7 @@
       clouds,
       dust,
       ripples: [],
+      sparks: [],
       hoverPoint: null,
       totalCharge: 0,
       awakenedCount: 0,
@@ -895,9 +900,42 @@
       duration: 0.55,
       color
     });
-    if (rt.ripples.length > 18) {
+    if (rt.ripples.length > 22) {
       rt.ripples.shift();
     }
+  }
+
+  function spawnSpark(x, y, vx, vy, color, size, duration) {
+    const rt = state.runtime;
+    if (!rt.sparks) return;
+    rt.sparks.push({ x, y, vx, vy, color, size, life: 0, duration });
+    if (rt.sparks.length > 140) {
+      rt.sparks.shift();
+    }
+  }
+
+  function spawnAwakenBurst(x, y) {
+    const count = 20;
+    for (let i = 0; i < count; i++) {
+      const a = (i * Math.PI * 2) / count + ((i % 3) - 1) * 0.14;
+      const spd = 70 + (i % 4) * 38;
+      spawnSpark(
+        x + Math.cos(a) * 14,
+        y + Math.sin(a) * 14,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd - 24,
+        i % 3 === 0 ? '#fffbe0' : i % 2 === 0 ? '#ffd966' : '#7ce6d7',
+        2.6 + (i % 3) * 1.1,
+        0.55 + (i % 4) * 0.12
+      );
+    }
+  }
+
+  function playAwakenFanfare(index) {
+    const base = 523.25 + index * 65;
+    playTone(base, 0.16, 'triangle', 0.055);
+    playTone(base * 1.25, 0.22, 'sine', 0.042);
+    playTone(base * 1.5, 0.30, 'triangle', 0.036);
   }
 
   function activateSunLock() {
@@ -946,6 +984,7 @@
 
     for (const g of rt.glyphs) {
       g.lit = false;
+      g.litBeams = 0;
       g.litIntensity = 0;
     }
 
@@ -996,15 +1035,18 @@
       }
 
       m.hitGlyphIndex = hitIdx;
+      const stopDist = hitIdx >= 0 ? Math.max(14, bestDist - rt.glyphs[hitIdx].radius * 0.85) : bestDist;
       m.hitPoint = {
-        x: m.x + refl.x * bestDist,
-        y: m.y + refl.y * bestDist
+        x: m.x + refl.x * stopDist,
+        y: m.y + refl.y * stopDist
       };
 
       if (hitIdx >= 0) {
         const target = rt.glyphs[hitIdx];
         target.lit = true;
-        target.litIntensity = Math.min(1.25, target.litIntensity + m.sunIntensity);
+        target.litBeams += 1;
+        // True additive charging: 20/s per illuminating beam (scaled by sun/cloud/eclipse intensity).
+        target.litIntensity += m.sunIntensity;
       }
     }
   }
@@ -1118,29 +1160,74 @@
     // Cast beams after updating sun, clouds, wind, and glyph positions.
     updateBeamsAndOptics(level, rt);
 
-    // Charge / decay glyphstones.
+    // Emit glowing contact sparks where beams strike unawakened glyphstones.
+    for (const m of rt.mirrors) {
+      if (m.hitGlyphIndex >= 0 && m.hitPoint && (rt.tickCount + m.index) % 2 === 0) {
+        const backX = -m.reflectedDir.x;
+        const backY = -m.reflectedDir.y;
+        const spread = Math.sin(rt.tickCount * 1.7 + m.index * 2.3) * 0.95;
+        const cosS = Math.cos(spread);
+        const sinS = Math.sin(spread);
+        const vx = (backX * cosS - backY * sinS) * (58 + (rt.tickCount % 5) * 14);
+        const vy = (backX * sinS + backY * cosS) * (58 + (rt.tickCount % 5) * 14) - 22;
+        spawnSpark(
+          m.hitPoint.x,
+          m.hitPoint.y,
+          vx,
+          vy,
+          rt.tickCount % 3 === 0 ? '#fffbe0' : rt.tickCount % 2 === 0 ? '#ffd86b' : '#7ce6d7',
+          2.0 + (rt.tickCount % 2) * 0.9,
+          0.26 + (rt.tickCount % 3) * 0.08
+        );
+      }
+    }
+
+    // Charge / decay glyphstones (0..100 scale, +20/s per illuminating beam).
     let chargeSum = 0;
     let awakened = 0;
     for (const g of rt.glyphs) {
-      if (g.lit) {
-        const gain = level.chargeRate * g.litIntensity * dt;
-        g.charge = clamp(g.charge + gain, 0, 1);
-        if (g.charge >= 1 && !g.awakened) {
+      if (g.wakeFlash > 0) {
+        g.wakeFlash = Math.max(0, g.wakeFlash - dt * 1.55);
+      }
+
+      if (g.awakened) {
+        g.charge = GLYPH_CHARGE_MAX;
+      } else if (g.lit) {
+        const gain = GLYPH_CHARGE_PER_BEAM * g.litIntensity * dt;
+        g.charge = clamp(g.charge + gain, 0, GLYPH_CHARGE_MAX);
+        if (g.charge >= GLYPH_CHARGE_MAX) {
+          g.charge = GLYPH_CHARGE_MAX;
           g.awakened = true;
-          spawnRipple(g.x, g.y, 'gold', 92);
-          playTone(659.25 + awakened * 65, 0.14, 'triangle', 0.045);
+          g.wakeFlash = 1;
+          spawnRipple(g.x, g.y, 'gold', 112);
+          spawnRipple(g.x, g.y, 'teal', 76);
+          spawnAwakenBurst(g.x, g.y);
+          playAwakenFanfare(awakened);
         }
-      } else if (level.decayRate > 0 && !g.awakened) {
-        g.charge = clamp(g.charge - level.decayRate * dt, 0, 1);
+      } else if (level.decayRate > 0) {
+        g.charge = clamp(g.charge - level.decayRate * dt, 0, GLYPH_CHARGE_MAX);
       }
 
       if (g.awakened) awakened += 1;
-      chargeSum += g.charge;
+      chargeSum += g.charge / GLYPH_CHARGE_MAX;
     }
 
     rt.awakenedCount = awakened;
     rt.totalCharge = rt.glyphs.length > 0 ? chargeSum / rt.glyphs.length : 0;
     rt.heartCharge = rt.totalCharge;
+
+    // Update contact sparks and awakening burst particles.
+    for (let i = rt.sparks.length - 1; i >= 0; i--) {
+      const sp = rt.sparks[i];
+      sp.life += dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vx *= 0.94;
+      sp.vy += 120 * dt;
+      if (sp.life >= sp.duration) {
+        rt.sparks.splice(i, 1);
+      }
+    }
 
     // Update expanding tap/aim/awaken ripples.
     for (let i = rt.ripples.length - 1; i >= 0; i--) {
