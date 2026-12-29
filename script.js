@@ -918,6 +918,18 @@
     const isWin = state.mode === STATES.RESULT;
 
     if (isWin) {
+      let totalStars = 0;
+      let totalPoints = 0;
+      let clearedCount = 0;
+      LEVELS.forEach((lvl) => {
+        const rec = state.records.chapters[lvl.id];
+        if (rec && rec.completed) {
+          clearedCount += 1;
+          totalStars += Number(rec.bestStars) || 0;
+          totalPoints += Number(rec.bestScore) || 0;
+        }
+      });
+
       ui.outcomeTitle.textContent = rt.isFinalVictory
         ? 'Heart Crystal & Sunwell Restored'
         : `Chapter ${level.id} Complete`;
@@ -925,15 +937,25 @@
       ui.outcomeBadge.classList.remove('outcome-badge--lose');
       ui.outcomeStars.textContent = '★'.repeat(rt.stars) + '☆'.repeat(3 - rt.stars);
       ui.outcomeSubtitle.textContent = rt.isFinalVictory
-        ? 'All five temples blaze with light. The eclipse has passed.'
+        ? `All ${clearedCount}/${LEVELS.length} temples restored · ${totalStars}/${LEVELS.length * 3} ★ · ${totalPoints} Campaign Points.`
         : `${level.title} awakened in ${rt.timeElapsed.toFixed(1)}s (Par ${level.parSeconds}s).`;
-      ui.outcomeMetrics.innerHTML =
-        `<div class="metric-box"><span class="metric-box__label">Score</span><span class="metric-box__value">${rt.score}</span></div>` +
-        `<div class="metric-box"><span class="metric-box__label">Time</span><span class="metric-box__value">${rt.timeElapsed.toFixed(1)}s</span></div>` +
-        `<div class="metric-box"><span class="metric-box__label">Par</span><span class="metric-box__value">${level.parSeconds}s</span></div>` +
-        `<div class="metric-box"><span class="metric-box__label">Unused Charms</span><span class="metric-box__value">${rt.unusedCharms}</span></div>`;
+      ui.outcomeMetrics.innerHTML = rt.isFinalVictory
+        ? `<div class="metric-box"><span class="metric-box__label">Ch 5 Score</span><span class="metric-box__value">${rt.score}</span></div>` +
+          `<div class="metric-box"><span class="metric-box__label">Ch 5 Time</span><span class="metric-box__value">${rt.timeElapsed.toFixed(1)}s</span></div>` +
+          `<div class="metric-box"><span class="metric-box__label">Total Stars</span><span class="metric-box__value">${totalStars} / ${LEVELS.length * 3}</span></div>` +
+          `<div class="metric-box"><span class="metric-box__label">Campaign Pts</span><span class="metric-box__value">${totalPoints}</span></div>`
+        : `<div class="metric-box"><span class="metric-box__label">Score</span><span class="metric-box__value">${rt.score}</span></div>` +
+          `<div class="metric-box"><span class="metric-box__label">Time</span><span class="metric-box__value">${rt.timeElapsed.toFixed(1)}s</span></div>` +
+          `<div class="metric-box"><span class="metric-box__label">Par</span><span class="metric-box__value">${level.parSeconds}s</span></div>` +
+          `<div class="metric-box"><span class="metric-box__label">Unused Charms</span><span class="metric-box__value">${rt.unusedCharms}</span></div>`;
+      if (ui.outcomeReturnBtn) {
+        ui.outcomeReturnBtn.innerHTML = `<span class="btn-label">${rt.isFinalVictory ? 'Menu' : 'Return'}</span>`;
+      }
+      if (ui.outcomeRetryBtn) {
+        ui.outcomeRetryBtn.innerHTML = `<span class="btn-label">${rt.isFinalVictory ? 'Replay Ch 5' : 'Retry'}</span><kbd>R</kbd>`;
+      }
       if (ui.outcomeNextBtn) {
-        const nextLabel = rt.chapterIndex < LEVELS.length - 1 ? 'Next' : 'Play Again';
+        const nextLabel = rt.chapterIndex < LEVELS.length - 1 ? 'Next' : 'Replay All';
         ui.outcomeNextBtn.innerHTML = `<span class="btn-label">${nextLabel}</span><kbd>Enter</kbd>`;
       }
     } else {
@@ -1680,6 +1702,11 @@
     }
 
     if (state.mode === STATES.MENU) {
+      state.menuElapsed += dt;
+      return;
+    }
+
+    if (state.mode === STATES.RESULT || state.mode === STATES.LOSE) {
       state.menuElapsed += dt;
       return;
     }
@@ -3948,8 +3975,11 @@
       drawHeartCrystal(menuCrystal, [], 0);
       drawMenuOverlay(pal);
     } else {
-      const crystalGlow = clamp(rt.heartCharge * 0.7 + (rt.awakenedCount / Math.max(1, rt.glyphs.length)) * 0.3, 0, 1);
-      const shaking = rt.wind.shakeTimer > 0 && !rt.charms.skyWard.active;
+      const finalVictory = state.mode === STATES.RESULT && rt.isFinalVictory;
+      const crystalGlow = finalVictory
+        ? 1
+        : clamp(rt.heartCharge * 0.7 + (rt.awakenedCount / Math.max(1, rt.glyphs.length)) * 0.3, 0, 1);
+      const shaking = !finalVictory && rt.wind.shakeTimer > 0 && !rt.charms.skyWard.active;
       const shakeMag = shaking ? rt.wind.shakeTimer * 8 : 0;
       const shakeX = shaking ? Math.sin(rt.timeElapsed * 55) * shakeMag : 0;
       const shakeY = shaking ? Math.cos(rt.timeElapsed * 68) * shakeMag * 0.65 : 0;
@@ -3959,7 +3989,10 @@
         ctx.translate(shakeX, shakeY);
       }
 
-      drawSky(pal, rt.sun.x, rt.sun.y, rt.sun.eclipseFactor, rt.sun.progress, level.skyPreset);
+      // On final Chapter 5 victory, eclipse lifts and golden sun restores the temple & pool.
+      const skyPreset = finalVictory ? 'morning' : level.skyPreset;
+      const eclipseFactor = finalVictory ? 0 : rt.sun.eclipseFactor;
+      drawSky(pal, rt.sun.x, rt.sun.y, eclipseFactor, rt.sun.progress, skyPreset);
       drawSolarArcGuide(rt);
       drawStaticLayer(pal, state.theme);
       drawDynamicTempleAndPool(rt.sun.x, crystalGlow);
@@ -4007,9 +4040,11 @@
 
       drawRipples(rt);
       drawSparks(rt);
-      drawHeartCrystal(rt.heartCharge, rt.glyphs, rt.awakenedCount);
+      drawHeartCrystal(finalVictory ? 1 : rt.heartCharge, rt.glyphs, finalVictory ? rt.glyphs.length : rt.awakenedCount);
       drawSkyWardDome(rt);
-      drawHaboobHazeAndWarning(rt);
+      if (!finalVictory) {
+        drawHaboobHazeAndWarning(rt);
+      }
       drawCrosshair(rt);
       drawPlayHUD(pal);
 
