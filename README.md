@@ -4,11 +4,14 @@ A 2D mirror and sunlight puzzle game set across golden sandstone temples and sun
 
 ## Current Phase
 
-**Phase 1 — Project Setup**
-- Initialized the `1280×720` HTML5 Canvas shell with title presentation (`Glyph Heliostat`).
-- Linked pure CSS (`styles.css`) and vanilla JavaScript (`script.js`) with zero external dependencies or assets.
-- Prepared agreed constants and chapter definitions for the five-chapter campaign.
-- Direct-entry design: no character introductions, dialogues, or cutscenes.
+**Phase 2 — Responsive Sandstone/Gold UI Shell**
+- Responsive `1280×780` sandstone and gold UI stage wrapping the `1280×720` HTML5 Canvas.
+- Subtitle: *"Catch the sun in your mission, wake glyph stones before the eclipse"*.
+- `Cinzel` and `Barlow` font stacks with local zero-dependency fallbacks.
+- Persistent **Light / Dark** theme toggle (`Sunlit Sandstone` and `Eclipse Obsidian`).
+- Six control buttons with keyboard shortcuts: **Start (`Enter`)**, **Restart (`R`)**, **Pause (`Esc`)**, **Chapter (`T`)**, **Sound (`M`)**, and **Results**.
+- Four quick-help cards covering Aim Mirrors, Wake Glyphs, Sun Lock (`Q`), and Sky Ward (`E`).
+- Chapter selection and results/records panels wired to `localStorage` (chapters unlock in order; direct entry with no dialogues or cutscenes).
 
 ## Tech Stack
 

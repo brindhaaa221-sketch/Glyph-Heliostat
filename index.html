@@ -1,27 +1,152 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Glyph Heliostat — A 2D mirror and sunlight puzzle set in golden sandstone temples.">
+  <meta name="description" content="Glyph Heliostat — Catch the sun in your mission, wake glyph stones before the eclipse.">
   <title>Glyph Heliostat</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <main class="game-shell">
-    <h1 class="sr-only">Glyph Heliostat</h1>
-    <div class="canvas-frame">
-      <canvas
-        id="gameCanvas"
-        width="1280"
-        height="720"
-        aria-label="Glyph Heliostat — 1280 by 720 sunlight mirror puzzle canvas"
-      ></canvas>
-    </div>
+  <div class="app-stage" id="appStage" role="application" aria-label="Glyph Heliostat">
+    <header class="top-bar">
+      <div class="brand-block">
+        <div class="brand-heading">
+          <span class="brand-diamond" aria-hidden="true"></span>
+          <h1 class="game-title">Glyph Heliostat</h1>
+        </div>
+        <p class="game-subtitle">Catch the sun in your mission, wake glyph stones before the eclipse</p>
+      </div>
+
+      <div class="toolbar-right">
+        <nav class="action-buttons" aria-label="Game controls">
+          <button type="button" class="gold-btn gold-btn--primary" id="btnStart" data-action="start" title="Start or resume chapter (Enter)">
+            <span class="btn-label">Start</span>
+            <kbd>Enter</kbd>
+          </button>
+          <button type="button" class="gold-btn" id="btnRestart" data-action="restart" title="Restart current chapter (R)">
+            <span class="btn-label">Restart</span>
+            <kbd>R</kbd>
+          </button>
+          <button type="button" class="gold-btn" id="btnPause" data-action="pause" aria-pressed="false" title="Pause or resume (Esc)">
+            <span class="btn-label">Pause</span>
+            <kbd>Esc</kbd>
+          </button>
+          <button type="button" class="gold-btn" id="btnChapter" data-action="chapter" aria-expanded="false" aria-controls="chapterPanel" title="Select chapter (T)">
+            <span class="btn-label">Chapter</span>
+            <kbd>T</kbd>
+          </button>
+          <button type="button" class="gold-btn" id="btnSound" data-action="sound" aria-pressed="true" title="Toggle sound (M)">
+            <span class="btn-label" id="soundLabel">Sound</span>
+            <kbd>M</kbd>
+          </button>
+          <button type="button" class="gold-btn" id="btnResults" data-action="results" aria-expanded="false" aria-controls="resultsPanel" title="View results and records">
+            <span class="btn-label">Results</span>
+          </button>
+        </nav>
+
+        <button type="button" class="theme-toggle" id="btnTheme" aria-label="Switch light or dark theme" aria-pressed="false" title="Switch light / dark theme">
+          <span class="theme-icon" id="themeIcon" aria-hidden="true">☀</span>
+          <span class="theme-text" id="themeText">Light</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="canvas-stage">
+      <div class="canvas-frame">
+        <canvas
+          id="gameCanvas"
+          width="1280"
+          height="720"
+          aria-label="Glyph Heliostat — 1280 by 720 sunlight mirror puzzle canvas"
+        ></canvas>
+
+        <!-- Minimal status pill shown inside canvas frame -->
+        <div class="stage-status" id="stageStatus" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="statusText">Chapter 1: First Light · Ready</span>
+        </div>
+
+        <!-- Chapter Selection Drawer -->
+        <section class="overlay-panel" id="chapterPanel" aria-labelledby="chapterPanelTitle" hidden>
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2 id="chapterPanelTitle">Select Chapter</h2>
+              <button type="button" class="panel-close" data-close-panel="chapterPanel" aria-label="Close chapter panel">×</button>
+            </div>
+            <p class="panel-caption">Chapters unlock in order. Selecting a chapter enters gameplay directly.</p>
+            <div class="chapter-grid" id="chapterGrid"></div>
+          </div>
+        </section>
+
+        <!-- Results & Records Panel -->
+        <section class="overlay-panel" id="resultsPanel" aria-labelledby="resultsPanelTitle" hidden>
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2 id="resultsPanelTitle">Temple Records &amp; Results</h2>
+              <button type="button" class="panel-close" data-close-panel="resultsPanel" aria-label="Close results panel">×</button>
+            </div>
+            <div class="results-summary" id="resultsSummary"></div>
+            <div class="results-list" id="resultsList"></div>
+            <div class="panel-actions">
+              <button type="button" class="gold-btn" id="resultsRetryBtn">
+                <span class="btn-label">Retry Chapter</span>
+                <kbd>R</kbd>
+              </button>
+              <button type="button" class="gold-btn gold-btn--primary" id="resultsNextBtn">
+                <span class="btn-label">Play Chapter</span>
+                <kbd>Enter</kbd>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Pause Banner -->
+        <section class="pause-banner" id="pauseBanner" aria-label="Game paused" hidden>
+          <div class="pause-card">
+            <h2>Paused</h2>
+            <p>Press <kbd>Esc</kbd> or <kbd>Enter</kbd> to resume</p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <section class="help-cards" aria-label="Quick help cards">
+      <article class="help-card">
+        <div class="help-card__head">
+          <span class="help-badge">1</span>
+          <h3>Aim Mirrors</h3>
+        </div>
+        <p>Click or tap a mirror to aim. Use <kbd>1–9</kbd> / <kbd>Tab</kbd> to select and <kbd>A</kbd>/<kbd>D</kbd> or arrows to rotate.</p>
+      </article>
+      <article class="help-card">
+        <div class="help-card__head">
+          <span class="help-badge">2</span>
+          <h3>Wake Glyphs</h3>
+        </div>
+        <p>Focus reflected beams on each glyphstone until awakened. Later stones lose charge when unlit.</p>
+      </article>
+      <article class="help-card">
+        <div class="help-card__head">
+          <span class="help-badge">3</span>
+          <h3>Sun Lock</h3>
+        </div>
+        <p>Press <kbd>Q</kbd> when available to automatically track the moving sun across the desert sky.</p>
+      </article>
+      <article class="help-card">
+        <div class="help-card__head">
+          <span class="help-badge">4</span>
+          <h3>Sky Ward</h3>
+        </div>
+        <p>Press <kbd>E</kbd> when available to shield mirrors and beams from haboob winds and cloud cover.</p>
+      </article>
+    </section>
+
     <noscript>
       <p class="noscript-message">JavaScript is required to run Glyph Heliostat.</p>
     </noscript>
-  </main>
+  </div>
+
   <script src="script.js"></script>
 </body>
 </html>
