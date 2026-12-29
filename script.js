@@ -3,95 +3,162 @@
 
   const CANVAS_WIDTH = 1280;
   const CANVAS_HEIGHT = 720;
+  const FIXED_HZ = 60;
+  const FIXED_DT = 1 / FIXED_HZ;
+  const MAX_FRAME_DT = 0.1;
+  const MAX_STEPS_PER_FRAME = 5;
+
   const GAME_TITLE = 'GLYPH HELIOSTAT';
   const GAME_SUBTITLE = 'Catch the sun in your mission, wake glyph stones before the eclipse';
   const STORAGE_KEY = 'glyph_heliostat_records_v1';
   const THEME_STORAGE_KEY = 'glyph_heliostat_theme_v1';
   const SOUND_STORAGE_KEY = 'glyph_heliostat_sound_v1';
 
+  const STATES = Object.freeze({
+    MENU: 'MENU',
+    PLAY: 'PLAY',
+    RESULT: 'RESULT',
+    LOSE: 'LOSE'
+  });
+
   const CHARMS = Object.freeze({
     sunLock: Object.freeze({
       key: 'Q',
       name: 'Sun Lock',
-      description: 'Automatic sun tracking'
+      description: 'Automatic sun tracking',
+      duration: 14,
+      cooldown: 6
     }),
     skyWard: Object.freeze({
       key: 'E',
       name: 'Sky Ward',
-      description: 'Shields against wind and cloud'
+      description: 'Shields against wind and cloud',
+      duration: 12,
+      cooldown: 8
     })
   });
 
-  const CHAPTERS = Object.freeze([
+  // Single authoritative array containing all five chapters' config & layout data.
+  const LEVELS = Object.freeze([
     Object.freeze({
       id: 1,
       title: 'First Light',
       summary: '2 mirrors, 2 stationary glyphs at dawn',
-      mirrors: 2,
-      glyphs: 2,
+      duration: 90,
       parSeconds: 45,
-      movingGlyphs: false,
-      decay: false,
-      wind: false,
-      clouds: false,
-      eclipse: false,
-      charms: Object.freeze([])
+      chargeRate: 0.42,
+      decayRate: 0,
+      sunArc: Object.freeze({ startX: 250, endX: 1030, apexY: 122, horizonDrop: 58 }),
+      wind: Object.freeze({ enabled: false, baseStrength: 0, gustStrength: 0, gustPeriod: 0 }),
+      clouds: Object.freeze([]),
+      eclipse: Object.freeze({ enabled: false, startFrac: 0.5, peakFrac: 0.7, endFrac: 0.9, minLight: 1 }),
+      charms: Object.freeze([]),
+      mirrors: Object.freeze([
+        Object.freeze({ x: 390, y: 520, initialNormalDeg: -102 }),
+        Object.freeze({ x: 890, y: 520, initialNormalDeg: -78 })
+      ]),
+      glyphs: Object.freeze([
+        Object.freeze({ x: 330, y: 315, radius: 28, ampX: 0, ampY: 0, speed: 0, phase: 0, symbol: 'sun' }),
+        Object.freeze({ x: 950, y: 315, radius: 28, ampX: 0, ampY: 0, speed: 0, phase: 0, symbol: 'eye' })
+      ])
     }),
     Object.freeze({
       id: 2,
       title: 'Wandering Glyphs',
       summary: 'Moving glyphs · introduces Sun Lock (Q)',
-      mirrors: 2,
-      glyphs: 2,
+      duration: 95,
       parSeconds: 55,
-      movingGlyphs: true,
-      decay: false,
-      wind: false,
-      clouds: false,
-      eclipse: false,
-      charms: Object.freeze(['sunLock'])
+      chargeRate: 0.38,
+      decayRate: 0,
+      sunArc: Object.freeze({ startX: 220, endX: 1060, apexY: 118, horizonDrop: 72 }),
+      wind: Object.freeze({ enabled: false, baseStrength: 0, gustStrength: 0, gustPeriod: 0 }),
+      clouds: Object.freeze([]),
+      eclipse: Object.freeze({ enabled: false, startFrac: 0.5, peakFrac: 0.7, endFrac: 0.9, minLight: 1 }),
+      charms: Object.freeze(['sunLock']),
+      mirrors: Object.freeze([
+        Object.freeze({ x: 400, y: 526, initialNormalDeg: -96 }),
+        Object.freeze({ x: 880, y: 526, initialNormalDeg: -84 })
+      ]),
+      glyphs: Object.freeze([
+        Object.freeze({ x: 350, y: 325, radius: 28, ampX: 85, ampY: 26, speed: 0.72, phase: 0.2, symbol: 'ankh' }),
+        Object.freeze({ x: 930, y: 325, radius: 28, ampX: 85, ampY: 26, speed: 0.65, phase: 2.1, symbol: 'lotus' })
+      ])
     }),
     Object.freeze({
       id: 3,
       title: 'The Hungry Stones',
       summary: '3 mirrors · moving glyphs lose charge unlit',
-      mirrors: 3,
-      glyphs: 3,
+      duration: 105,
       parSeconds: 65,
-      movingGlyphs: true,
-      decay: true,
-      wind: false,
-      clouds: false,
-      eclipse: false,
-      charms: Object.freeze(['sunLock'])
+      chargeRate: 0.36,
+      decayRate: 0.055,
+      sunArc: Object.freeze({ startX: 200, endX: 1080, apexY: 118, horizonDrop: 82 }),
+      wind: Object.freeze({ enabled: false, baseStrength: 0, gustStrength: 0, gustPeriod: 0 }),
+      clouds: Object.freeze([]),
+      eclipse: Object.freeze({ enabled: false, startFrac: 0.5, peakFrac: 0.7, endFrac: 0.9, minLight: 1 }),
+      charms: Object.freeze(['sunLock']),
+      mirrors: Object.freeze([
+        Object.freeze({ x: 310, y: 530, initialNormalDeg: -98 }),
+        Object.freeze({ x: 640, y: 552, initialNormalDeg: -90 }),
+        Object.freeze({ x: 970, y: 530, initialNormalDeg: -82 })
+      ]),
+      glyphs: Object.freeze([
+        Object.freeze({ x: 285, y: 315, radius: 27, ampX: 64, ampY: 22, speed: 0.85, phase: 0.0, symbol: 'sun' }),
+        Object.freeze({ x: 640, y: 285, radius: 27, ampX: 78, ampY: 18, speed: 0.92, phase: 1.5, symbol: 'diamond' }),
+        Object.freeze({ x: 995, y: 315, radius: 27, ampX: 64, ampY: 22, speed: 0.80, phase: 3.1, symbol: 'eye' })
+      ])
     }),
     Object.freeze({
       id: 4,
       title: 'The Haboob',
       summary: 'Wind shifts mirrors · introduces Sky Ward (E)',
-      mirrors: 3,
-      glyphs: 3,
+      duration: 115,
       parSeconds: 75,
-      movingGlyphs: true,
-      decay: true,
-      wind: true,
-      clouds: false,
-      eclipse: false,
-      charms: Object.freeze(['sunLock', 'skyWard'])
+      chargeRate: 0.35,
+      decayRate: 0.058,
+      sunArc: Object.freeze({ startX: 190, endX: 1090, apexY: 120, horizonDrop: 92 }),
+      wind: Object.freeze({ enabled: true, baseStrength: 0.09, gustStrength: 0.24, gustPeriod: 7.5 }),
+      clouds: Object.freeze([]),
+      eclipse: Object.freeze({ enabled: false, startFrac: 0.5, peakFrac: 0.7, endFrac: 0.9, minLight: 1 }),
+      charms: Object.freeze(['sunLock', 'skyWard']),
+      mirrors: Object.freeze([
+        Object.freeze({ x: 300, y: 532, initialNormalDeg: -95 }),
+        Object.freeze({ x: 640, y: 554, initialNormalDeg: -90 }),
+        Object.freeze({ x: 980, y: 532, initialNormalDeg: -85 })
+      ]),
+      glyphs: Object.freeze([
+        Object.freeze({ x: 295, y: 325, radius: 27, ampX: 72, ampY: 26, speed: 0.90, phase: 0.6, symbol: 'ankh' }),
+        Object.freeze({ x: 640, y: 275, radius: 27, ampX: 90, ampY: 20, speed: 1.02, phase: 2.0, symbol: 'sun' }),
+        Object.freeze({ x: 985, y: 325, radius: 27, ampX: 72, ampY: 26, speed: 0.88, phase: 4.1, symbol: 'lotus' })
+      ])
     }),
     Object.freeze({
       id: 5,
       title: 'The Eclipse',
       summary: '4 moving glyphs, strong wind, clouds & eclipse',
-      mirrors: 3,
-      glyphs: 4,
+      duration: 135,
       parSeconds: 90,
-      movingGlyphs: true,
-      decay: true,
-      wind: true,
-      clouds: true,
-      eclipse: true,
-      charms: Object.freeze(['sunLock', 'skyWard'])
+      chargeRate: 0.37,
+      decayRate: 0.052,
+      sunArc: Object.freeze({ startX: 180, endX: 1100, apexY: 116, horizonDrop: 98 }),
+      wind: Object.freeze({ enabled: true, baseStrength: 0.13, gustStrength: 0.34, gustPeriod: 6.2 }),
+      clouds: Object.freeze([
+        Object.freeze({ x: 180, y: 220, rx: 108, ry: 34, speed: 46 }),
+        Object.freeze({ x: 760, y: 258, rx: 120, ry: 36, speed: 34 })
+      ]),
+      eclipse: Object.freeze({ enabled: true, startFrac: 0.25, peakFrac: 0.56, endFrac: 0.86, minLight: 0.45 }),
+      charms: Object.freeze(['sunLock', 'skyWard']),
+      mirrors: Object.freeze([
+        Object.freeze({ x: 300, y: 534, initialNormalDeg: -102 }),
+        Object.freeze({ x: 640, y: 556, initialNormalDeg: -90 }),
+        Object.freeze({ x: 980, y: 534, initialNormalDeg: -78 })
+      ]),
+      glyphs: Object.freeze([
+        Object.freeze({ x: 250, y: 332, radius: 27, ampX: 52, ampY: 22, speed: 0.92, phase: 0.1, symbol: 'sun' }),
+        Object.freeze({ x: 510, y: 282, radius: 27, ampX: 60, ampY: 20, speed: 1.02, phase: 1.7, symbol: 'eye' }),
+        Object.freeze({ x: 770, y: 282, radius: 27, ampX: 60, ampY: 20, speed: 0.96, phase: 3.1, symbol: 'diamond' }),
+        Object.freeze({ x: 1030, y: 332, radius: 27, ampX: 52, ampY: 22, speed: 0.88, phase: 4.5, symbol: 'ankh' })
+      ])
     })
   ]);
 
@@ -119,7 +186,11 @@
       titleLow: '#c88031',
       subtitle: 'rgba(253, 241, 214, 0.90)',
       rule: 'rgba(246, 213, 152, 0.55)',
-      corner: 'rgba(246, 213, 152, 0.24)'
+      corner: 'rgba(246, 213, 152, 0.24)',
+      hudBg: 'rgba(24, 14, 8, 0.72)',
+      hudBorder: 'rgba(246, 213, 152, 0.34)',
+      hudText: '#fdf1d6',
+      hudMuted: '#d4b180'
     }),
     light: Object.freeze({
       skyTop: '#6d91b5',
@@ -144,7 +215,11 @@
       titleLow: '#d99335',
       subtitle: 'rgba(255, 248, 228, 0.96)',
       rule: 'rgba(255, 238, 188, 0.72)',
-      corner: 'rgba(255, 238, 188, 0.38)'
+      corner: 'rgba(255, 238, 188, 0.38)',
+      hudBg: 'rgba(255, 247, 228, 0.84)',
+      hudBorder: 'rgba(130, 82, 30, 0.42)',
+      hudText: '#331f0c',
+      hudMuted: '#69431f'
     })
   });
 
@@ -166,21 +241,67 @@
   }
 
   function loadRecords() {
-    const defaultRecords = {
-      unlockedChapter: 1,
-      chapters: {}
-    };
+    const defaultRecords = { unlockedChapter: 1, chapters: {} };
     const raw = safeReadStorage(STORAGE_KEY, '');
     if (!raw) return defaultRecords;
     try {
       const parsed = JSON.parse(raw);
       return {
-        unlockedChapter: Math.max(1, Math.min(CHAPTERS.length, Number(parsed.unlockedChapter) || 1)),
+        unlockedChapter: Math.max(1, Math.min(LEVELS.length, Number(parsed.unlockedChapter) || 1)),
         chapters: parsed.chapters && typeof parsed.chapters === 'object' ? parsed.chapters : {}
       };
     } catch (_) {
       return defaultRecords;
     }
+  }
+
+  function saveRecords(records) {
+    safeWriteStorage(STORAGE_KEY, JSON.stringify(records));
+  }
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function normalizeAngle(rad) {
+    let a = rad;
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
+
+  function normalizeVec(x, y) {
+    const len = Math.hypot(x, y);
+    if (len < 1e-6) return { x: 0, y: -1 };
+    return { x: x / len, y: y / len };
+  }
+
+  function reflectDir(dx, dy, nx, ny) {
+    let fx = nx;
+    let fy = ny;
+    let dot = dx * fx + dy * fy;
+    // Double-sided heliostat mirror: always reflect forward toward the light side.
+    if (dot > 0) {
+      fx = -fx;
+      fy = -fy;
+      dot = -dot;
+    }
+    return normalizeVec(dx - 2 * dot * fx, dy - 2 * dot * fy);
+  }
+
+  function segmentIntersectsEllipse(x1, y1, x2, y2, cx, cy, rx, ry) {
+    const samples = 14;
+    for (let i = 1; i < samples; i++) {
+      const t = i / samples;
+      const px = x1 + (x2 - x1) * t;
+      const py = y1 + (y2 - y1) * t;
+      const nx = (px - cx) / rx;
+      const ny = (py - cy) / ry;
+      if (nx * nx + ny * ny <= 1) {
+        return true;
+      }
+    }
+    return false;
   }
 
   const canvas = document.getElementById('gameCanvas');
@@ -216,27 +337,157 @@
     resultsList: document.getElementById('resultsList'),
     resultsRetryBtn: document.getElementById('resultsRetryBtn'),
     resultsNextBtn: document.getElementById('resultsNextBtn'),
-    pauseBanner: document.getElementById('pauseBanner')
+    pauseBanner: document.getElementById('pauseBanner'),
+    outcomePanel: document.getElementById('outcomePanel'),
+    outcomeTitle: document.getElementById('outcomeTitle'),
+    outcomeBadge: document.getElementById('outcomeBadge'),
+    outcomeStars: document.getElementById('outcomeStars'),
+    outcomeSubtitle: document.getElementById('outcomeSubtitle'),
+    outcomeMetrics: document.getElementById('outcomeMetrics'),
+    outcomeChaptersBtn: document.getElementById('outcomeChaptersBtn'),
+    outcomeRetryBtn: document.getElementById('outcomeRetryBtn'),
+    outcomeNextBtn: document.getElementById('outcomeNextBtn')
   };
+
+  function buildRuntimeState(chapterIndex) {
+    const level = LEVELS[clamp(chapterIndex, 0, LEVELS.length - 1)];
+    const startSun = computeSunPosition(level, 0);
+
+    const mirrors = level.mirrors.map((m, idx) => ({
+      index: idx,
+      x: m.x,
+      y: m.y,
+      width: 68,
+      normalAngle: (m.initialNormalDeg * Math.PI) / 180,
+      lockedOutAngle: null,
+      cloudBlocked: false,
+      sunIntensity: 1,
+      reflectedDir: { x: 0, y: -1 },
+      hitPoint: null,
+      hitGlyphIndex: -1
+    }));
+
+    const glyphs = level.glyphs.map((g, idx) => ({
+      index: idx,
+      baseX: g.x,
+      baseY: g.y,
+      x: g.x,
+      y: g.y,
+      radius: g.radius,
+      ampX: g.ampX,
+      ampY: g.ampY,
+      speed: g.speed,
+      phase: g.phase,
+      symbol: g.symbol,
+      charge: 0,
+      awakened: false,
+      lit: false,
+      litIntensity: 0
+    }));
+
+    const clouds = level.clouds.map((c) => ({
+      x: c.x,
+      y: c.y,
+      rx: c.rx,
+      ry: c.ry,
+      speed: c.speed
+    }));
+
+    const dust = [];
+    if (level.wind.enabled) {
+      for (let i = 0; i < 36; i++) {
+        dust.push({
+          x: (i * 97) % CANVAS_WIDTH,
+          y: 120 + ((i * 53) % 480),
+          len: 18 + (i % 5) * 9,
+          speedMul: 0.75 + (i % 4) * 0.22,
+          alpha: 0.16 + (i % 3) * 0.08
+        });
+      }
+    }
+
+    return {
+      chapterIndex: level.id - 1,
+      chapterId: level.id,
+      duration: level.duration,
+      parSeconds: level.parSeconds,
+      timeElapsed: 0,
+      timeLeft: level.duration,
+      tickCount: 0,
+      selectedMirrorIndex: 0,
+      isAiming: false,
+      aimTarget: null,
+      sun: {
+        x: startSun.x,
+        y: startSun.y,
+        progress: 0,
+        eclipseFactor: 0,
+        lightLevel: 1
+      },
+      wind: {
+        current: 0,
+        gustPhase: 0
+      },
+      charms: {
+        sunLock: {
+          available: level.charms.includes('sunLock'),
+          active: false,
+          remaining: 0,
+          cooldown: 0,
+          duration: CHARMS.sunLock.duration,
+          cooldownMax: CHARMS.sunLock.cooldown
+        },
+        skyWard: {
+          available: level.charms.includes('skyWard'),
+          active: false,
+          remaining: 0,
+          cooldown: 0,
+          duration: CHARMS.skyWard.duration,
+          cooldownMax: CHARMS.skyWard.cooldown
+        }
+      },
+      mirrors,
+      glyphs,
+      clouds,
+      dust,
+      totalCharge: 0,
+      awakenedCount: 0,
+      heartCharge: 0,
+      score: 0,
+      stars: 0,
+      isFinalVictory: false
+    };
+  }
+
+  function computeSunPosition(level, progress) {
+    const p = clamp(progress, 0, 1);
+    const arc = level.sunArc;
+    const x = arc.startX + (arc.endX - arc.startX) * p;
+    const centered = p * 2 - 1;
+    const y = arc.apexY + centered * centered * arc.horizonDrop;
+    return { x, y };
+  }
 
   const savedTheme = safeReadStorage(THEME_STORAGE_KEY, 'dark');
   const savedSound = safeReadStorage(SOUND_STORAGE_KEY, 'on');
 
   const state = {
-    phase: 'ready', // 'ready' | 'active' | 'paused'
+    mode: STATES.MENU, // MENU | PLAY | RESULT | LOSE
+    paused: false,
     openPanel: null, // null | 'chapterPanel' | 'resultsPanel'
-    elapsed: 0,
-    runTime: 0,
-    lastFrameTime: 0,
-    animationFrameId: null,
     selectedChapterIndex: 0,
+    runtime: buildRuntimeState(0),
+    keysHeld: new Set(),
+    menuElapsed: 0,
+    lastFrameTime: 0,
+    accumulator: 0,
+    fixedStepsTotal: 0,
+    animationFrameId: null,
     theme: savedTheme === 'light' ? 'light' : 'dark',
     soundEnabled: savedSound !== 'off',
     records: loadRecords(),
     audioCtx: null,
-    storageKey: STORAGE_KEY,
-    chapters: CHAPTERS,
-    charms: CHARMS
+    storageKey: STORAGE_KEY
   };
 
   function playTone(freq, duration = 0.08, type = 'sine', volume = 0.045) {
@@ -293,21 +544,20 @@
   }
 
   function updateStatusUI() {
-    const ch = CHAPTERS[state.selectedChapterIndex];
-    const phaseLabel =
-      state.phase === 'active'
-        ? 'Active'
-        : state.phase === 'paused'
-          ? 'Paused'
-          : 'Ready';
+    const level = LEVELS[state.selectedChapterIndex];
+    let label = state.mode;
+    if (state.mode === STATES.MENU) label = 'Ready';
+    else if (state.mode === STATES.PLAY) label = state.paused ? 'Paused' : 'Playing';
+    else if (state.mode === STATES.RESULT) label = state.runtime.isFinalVictory ? 'Sunwell Restored' : 'Complete';
+    else if (state.mode === STATES.LOSE) label = 'Sunset';
 
     if (ui.statusText) {
-      ui.statusText.textContent = `Chapter ${ch.id}: ${ch.title} · ${phaseLabel}`;
+      ui.statusText.textContent = `Chapter ${level.id}: ${level.title} · ${label}`;
     }
 
     if (ui.btnPause) {
-      ui.btnPause.setAttribute('aria-pressed', state.phase === 'paused' ? 'true' : 'false');
-      ui.btnPause.classList.toggle('gold-btn--active', state.phase === 'paused');
+      ui.btnPause.setAttribute('aria-pressed', state.paused ? 'true' : 'false');
+      ui.btnPause.classList.toggle('gold-btn--active', state.paused);
     }
     if (ui.btnChapter) {
       ui.btnChapter.setAttribute('aria-expanded', state.openPanel === 'chapterPanel' ? 'true' : 'false');
@@ -318,7 +568,13 @@
       ui.btnResults.classList.toggle('gold-btn--active', state.openPanel === 'resultsPanel');
     }
     if (ui.pauseBanner) {
-      ui.pauseBanner.hidden = !(state.phase === 'paused' && !state.openPanel);
+      ui.pauseBanner.hidden = !(state.mode === STATES.PLAY && state.paused && !state.openPanel);
+    }
+    if (ui.outcomePanel) {
+      ui.outcomePanel.hidden = !(
+        (state.mode === STATES.RESULT || state.mode === STATES.LOSE) &&
+        !state.openPanel
+      );
     }
   }
 
@@ -326,10 +582,10 @@
     if (!ui.chapterGrid) return;
     ui.chapterGrid.innerHTML = '';
 
-    CHAPTERS.forEach((chapter, index) => {
-      const unlocked = chapter.id <= state.records.unlockedChapter;
-      const rec = state.records.chapters[chapter.id] || {};
-      const stars = Math.max(0, Math.min(3, Number(rec.bestStars) || 0));
+    LEVELS.forEach((level, index) => {
+      const unlocked = level.id <= state.records.unlockedChapter;
+      const rec = state.records.chapters[level.id] || {};
+      const stars = clamp(Number(rec.bestStars) || 0, 0, 3);
       const starText = '★'.repeat(stars) + '☆'.repeat(3 - stars);
 
       const card = document.createElement('button');
@@ -339,15 +595,14 @@
         card.classList.add('chapter-card--active');
       }
       card.disabled = !unlocked;
-
       card.innerHTML =
-        `<div class="chapter-card__num"><span>Chapter ${chapter.id}</span><span>${unlocked ? starText : 'Locked'}</span></div>` +
-        `<div class="chapter-card__title">${chapter.title}</div>` +
-        `<p class="chapter-card__meta">${chapter.summary} · Par ${chapter.parSeconds}s</p>`;
+        `<div class="chapter-card__num"><span>Chapter ${level.id}</span><span>${unlocked ? starText : 'Locked'}</span></div>` +
+        `<div class="chapter-card__title">${level.title}</div>` +
+        `<p class="chapter-card__meta">${level.summary} · Par ${level.parSeconds}s</p>`;
 
       card.addEventListener('click', () => {
         if (!unlocked) return;
-        selectChapter(index, true);
+        loadChapter(index, STATES.PLAY);
       });
 
       ui.chapterGrid.appendChild(card);
@@ -360,8 +615,8 @@
     let totalStars = 0;
     let totalPoints = 0;
     let completedCount = 0;
-    CHAPTERS.forEach((ch) => {
-      const rec = state.records.chapters[ch.id];
+    LEVELS.forEach((lvl) => {
+      const rec = state.records.chapters[lvl.id];
       if (rec && rec.completed) {
         completedCount += 1;
         totalStars += Number(rec.bestStars) || 0;
@@ -369,28 +624,73 @@
       }
     });
 
-    const activeChapter = CHAPTERS[state.selectedChapterIndex];
+    const activeLevel = LEVELS[state.selectedChapterIndex];
     ui.resultsSummary.innerHTML =
-      `<div class="metric-box"><span class="metric-box__label">Cleared</span><span class="metric-box__value">${completedCount} / ${CHAPTERS.length}</span></div>` +
-      `<div class="metric-box"><span class="metric-box__label">Stars</span><span class="metric-box__value">${totalStars} / ${CHAPTERS.length * 3}</span></div>` +
+      `<div class="metric-box"><span class="metric-box__label">Cleared</span><span class="metric-box__value">${completedCount} / ${LEVELS.length}</span></div>` +
+      `<div class="metric-box"><span class="metric-box__label">Stars</span><span class="metric-box__value">${totalStars} / ${LEVELS.length * 3}</span></div>` +
       `<div class="metric-box"><span class="metric-box__label">Points</span><span class="metric-box__value">${totalPoints}</span></div>` +
-      `<div class="metric-box"><span class="metric-box__label">Par Target</span><span class="metric-box__value">${activeChapter.parSeconds}s</span></div>`;
+      `<div class="metric-box"><span class="metric-box__label">Par Target</span><span class="metric-box__value">${activeLevel.parSeconds}s</span></div>`;
 
     ui.resultsList.innerHTML = '';
-    CHAPTERS.forEach((ch) => {
-      const rec = state.records.chapters[ch.id] || {};
-      const unlocked = ch.id <= state.records.unlockedChapter;
-      const stars = Math.max(0, Math.min(3, Number(rec.bestStars) || 0));
+    LEVELS.forEach((lvl) => {
+      const rec = state.records.chapters[lvl.id] || {};
+      const unlocked = lvl.id <= state.records.unlockedChapter;
+      const stars = clamp(Number(rec.bestStars) || 0, 0, 3);
       const score = Number(rec.bestScore) || 0;
       const row = document.createElement('div');
       row.className = 'result-row';
       row.innerHTML =
-        `<span class="result-row__title">${ch.id}. ${ch.title}</span>` +
+        `<span class="result-row__title">${lvl.id}. ${lvl.title}</span>` +
         `<span>${unlocked ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : 'Locked'}</span>` +
         `<span>${rec.completed ? score + ' pts' : '—'}</span>` +
-        `<span class="result-row__par">Par ${ch.parSeconds}s</span>`;
+        `<span class="result-row__par">Par ${lvl.parSeconds}s</span>`;
       ui.resultsList.appendChild(row);
     });
+  }
+
+  function renderOutcomeOverlay() {
+    if (!ui.outcomeTitle || !ui.outcomeBadge || !ui.outcomeStars || !ui.outcomeSubtitle || !ui.outcomeMetrics) {
+      return;
+    }
+
+    const rt = state.runtime;
+    const level = LEVELS[rt.chapterIndex];
+    const isWin = state.mode === STATES.RESULT;
+
+    if (isWin) {
+      ui.outcomeTitle.textContent = rt.isFinalVictory
+        ? 'Heart Crystal & Sunwell Restored'
+        : `Chapter ${level.id} Complete`;
+      ui.outcomeBadge.textContent = rt.isFinalVictory ? 'FINAL RESULT' : 'RESULT';
+      ui.outcomeBadge.classList.remove('outcome-badge--lose');
+      ui.outcomeStars.textContent = '★'.repeat(rt.stars) + '☆'.repeat(3 - rt.stars);
+      ui.outcomeSubtitle.textContent = rt.isFinalVictory
+        ? 'All five temples blaze with light. The eclipse has passed.'
+        : `${level.title} awakened in ${rt.timeElapsed.toFixed(1)}s (Par ${level.parSeconds}s).`;
+      ui.outcomeMetrics.innerHTML =
+        `<div class="metric-box"><span class="metric-box__label">Points</span><span class="metric-box__value">${rt.score}</span></div>` +
+        `<div class="metric-box"><span class="metric-box__label">Time</span><span class="metric-box__value">${rt.timeElapsed.toFixed(1)}s</span></div>` +
+        `<div class="metric-box"><span class="metric-box__label">Par</span><span class="metric-box__value">${level.parSeconds}s</span></div>` +
+        `<div class="metric-box"><span class="metric-box__label">Charge</span><span class="metric-box__value">100%</span></div>`;
+      if (ui.outcomeNextBtn) {
+        const nextLabel = rt.chapterIndex < LEVELS.length - 1 ? 'Next Chapter' : 'Play Again';
+        ui.outcomeNextBtn.innerHTML = `<span class="btn-label">${nextLabel}</span><kbd>Enter</kbd>`;
+      }
+    } else {
+      ui.outcomeTitle.textContent = 'The Sun Has Set';
+      ui.outcomeBadge.textContent = 'LOSE';
+      ui.outcomeBadge.classList.add('outcome-badge--lose');
+      ui.outcomeStars.textContent = '☆☆☆';
+      ui.outcomeSubtitle.textContent = `${rt.awakenedCount} of ${rt.glyphs.length} glyphstones awakened in ${level.title}.`;
+      ui.outcomeMetrics.innerHTML =
+        `<div class="metric-box"><span class="metric-box__label">Charge</span><span class="metric-box__value">${Math.round(rt.totalCharge * 100)}%</span></div>` +
+        `<div class="metric-box"><span class="metric-box__label">Awakened</span><span class="metric-box__value">${rt.awakenedCount} / ${rt.glyphs.length}</span></div>` +
+        `<div class="metric-box"><span class="metric-box__label">Par</span><span class="metric-box__value">${level.parSeconds}s</span></div>` +
+        `<div class="metric-box"><span class="metric-box__label">Time Left</span><span class="metric-box__value">0.0s</span></div>`;
+      if (ui.outcomeNextBtn) {
+        ui.outcomeNextBtn.innerHTML = `<span class="btn-label">Retry</span><kbd>Enter</kbd>`;
+      }
+    }
   }
 
   function closePanels() {
@@ -412,24 +712,104 @@
         renderResultsPanel();
         if (ui.resultsPanel) ui.resultsPanel.hidden = false;
       }
-      playTone(opening ? 520 : 380, 0.07, 'triangle', 0.04);
+      playTone(520, 0.07, 'triangle', 0.04);
     }
     updateStatusUI();
   }
 
-  function startOrResume() {
+  function loadChapter(chapterIndex, nextMode = STATES.PLAY) {
+    const safeIdx = clamp(chapterIndex, 0, LEVELS.length - 1);
+    const level = LEVELS[safeIdx];
+    if (level.id > state.records.unlockedChapter && nextMode === STATES.PLAY) {
+      return false;
+    }
+    state.selectedChapterIndex = safeIdx;
+    state.runtime = buildRuntimeState(safeIdx);
+    state.mode = nextMode;
+    state.paused = false;
+    state.accumulator = 0;
+    state.keysHeld.clear();
     closePanels();
-    state.phase = 'active';
-    playTone(587.33, 0.1, 'triangle', 0.05);
+
+    if (nextMode === STATES.PLAY) {
+      // Run one optics pass so the very first frame shows sun and reflected beams.
+      updateBeamsAndOptics(LEVELS[safeIdx], state.runtime);
+      playTone(587.33, 0.1, 'triangle', 0.05);
+    }
+    updateStatusUI();
+    return true;
+  }
+
+  function enterResultState() {
+    const rt = state.runtime;
+    const level = LEVELS[rt.chapterIndex];
+
+    const stars = rt.timeElapsed <= level.parSeconds
+      ? 3
+      : rt.timeElapsed <= level.parSeconds * 1.35
+        ? 2
+        : 1;
+    const parBonus = rt.timeElapsed <= level.parSeconds ? 300 : 0;
+    const score = 1000 * level.id + Math.round(rt.timeLeft * 25) + stars * 250 + parBonus;
+
+    rt.stars = stars;
+    rt.score = score;
+    rt.isFinalVictory = level.id === LEVELS.length;
+
+    const prev = state.records.chapters[level.id] || {};
+    state.records.chapters[level.id] = {
+      completed: true,
+      bestStars: Math.max(Number(prev.bestStars) || 0, stars),
+      bestScore: Math.max(Number(prev.bestScore) || 0, score),
+      bestTime: prev.bestTime ? Math.min(Number(prev.bestTime), rt.timeElapsed) : rt.timeElapsed
+    };
+    if (level.id < LEVELS.length) {
+      state.records.unlockedChapter = Math.max(state.records.unlockedChapter, level.id + 1);
+    }
+    saveRecords(state.records);
+
+    state.mode = STATES.RESULT;
+    state.paused = false;
+    state.keysHeld.clear();
+    closePanels();
+    renderOutcomeOverlay();
+    playTone(784, 0.14, 'triangle', 0.055);
     updateStatusUI();
   }
 
-  function restartChapter() {
+  function enterLoseState() {
+    state.runtime.timeLeft = 0;
+    state.mode = STATES.LOSE;
+    state.paused = false;
+    state.keysHeld.clear();
     closePanels();
-    state.runTime = 0;
-    state.phase = 'active';
-    playTone(440, 0.09, 'triangle', 0.045);
+    renderOutcomeOverlay();
+    playTone(220, 0.22, 'sawtooth', 0.035);
     updateStatusUI();
+  }
+
+  function startOrAdvance() {
+    if (state.openPanel) {
+      closePanels();
+    }
+    if (state.mode === STATES.MENU) {
+      loadChapter(state.selectedChapterIndex, STATES.PLAY);
+    } else if (state.mode === STATES.PLAY) {
+      if (state.paused) {
+        state.paused = false;
+        playTone(520, 0.08, 'sine', 0.04);
+        updateStatusUI();
+      }
+    } else if (state.mode === STATES.RESULT) {
+      const nextIdx = state.selectedChapterIndex < LEVELS.length - 1 ? state.selectedChapterIndex + 1 : 0;
+      loadChapter(nextIdx, STATES.PLAY);
+    } else if (state.mode === STATES.LOSE) {
+      loadChapter(state.selectedChapterIndex, STATES.PLAY);
+    }
+  }
+
+  function restartChapter() {
+    loadChapter(state.selectedChapterIndex, STATES.PLAY);
   }
 
   function togglePause() {
@@ -438,11 +818,11 @@
       playTone(340, 0.06, 'sine', 0.03);
       return;
     }
-    if (state.phase === 'ready') {
+    if (state.mode !== STATES.PLAY) {
       return;
     }
-    state.phase = state.phase === 'paused' ? 'active' : 'paused';
-    playTone(state.phase === 'paused' ? 320 : 520, 0.08, 'sine', 0.04);
+    state.paused = !state.paused;
+    playTone(state.paused ? 320 : 520, 0.08, 'sine', 0.04);
     updateStatusUI();
   }
 
@@ -460,21 +840,333 @@
     playTone(state.theme === 'light' ? 698.46 : 392.0, 0.07, 'sine', 0.035);
   }
 
-  function selectChapter(index, enterDirectly) {
-    if (index < 0 || index >= CHAPTERS.length) return;
-    if (CHAPTERS[index].id > state.records.unlockedChapter) return;
-    state.selectedChapterIndex = index;
-    state.runTime = 0;
-    if (enterDirectly) {
-      closePanels();
-      state.phase = 'active';
-      playTone(659.25, 0.11, 'triangle', 0.05);
+  function activateSunLock() {
+    if (state.mode !== STATES.PLAY || state.paused || state.openPanel) return false;
+    const charm = state.runtime.charms.sunLock;
+    if (!charm.available || charm.active || charm.cooldown > 0) return false;
+
+    charm.active = true;
+    charm.remaining = charm.duration;
+    // Lock each mirror's current outgoing reflected angle so heliostat tracks the moving sun.
+    for (const m of state.runtime.mirrors) {
+      m.lockedOutAngle = Math.atan2(m.reflectedDir.y, m.reflectedDir.x);
     }
-    updateStatusUI();
+    playTone(740, 0.12, 'triangle', 0.05);
+    return true;
   }
 
-  // Wire button click handlers
-  if (ui.btnStart) ui.btnStart.addEventListener('click', startOrResume);
+  function activateSkyWard() {
+    if (state.mode !== STATES.PLAY || state.paused || state.openPanel) return false;
+    const charm = state.runtime.charms.skyWard;
+    if (!charm.available || charm.active || charm.cooldown > 0) return false;
+
+    charm.active = true;
+    charm.remaining = charm.duration;
+    playTone(622.25, 0.14, 'sine', 0.05);
+    return true;
+  }
+
+  function aimMirrorAtPoint(mirrorIndex, targetX, targetY) {
+    const rt = state.runtime;
+    const mirror = rt.mirrors[mirrorIndex];
+    if (!mirror) return;
+
+    const sunVec = normalizeVec(rt.sun.x - mirror.x, rt.sun.y - mirror.y);
+    const outVec = normalizeVec(targetX - mirror.x, targetY - mirror.y);
+    let bisectorX = sunVec.x + outVec.x;
+    let bisectorY = sunVec.y + outVec.y;
+    if (Math.hypot(bisectorX, bisectorY) < 0.01) {
+      bisectorX = -sunVec.y;
+      bisectorY = sunVec.x;
+    }
+    const n = normalizeVec(bisectorX, bisectorY);
+    mirror.normalAngle = Math.atan2(n.y, n.x);
+    mirror.lockedOutAngle = Math.atan2(outVec.y, outVec.x);
+  }
+
+  /* ----------------------- Fixed 60 Hz Simulation ----------------------- */
+
+  function updateBeamsAndOptics(level, rt) {
+    const wardActive = rt.charms.skyWard.active;
+
+    for (const g of rt.glyphs) {
+      g.lit = false;
+      g.litIntensity = 0;
+    }
+
+    for (const m of rt.mirrors) {
+      const incoming = normalizeVec(m.x - rt.sun.x, m.y - rt.sun.y);
+
+      // Sun Lock keeps reflected beam aligned to lockedOutAngle as the sun moves.
+      if (rt.charms.sunLock.active && m.lockedOutAngle !== null) {
+        const sunVec = { x: -incoming.x, y: -incoming.y };
+        const outVec = { x: Math.cos(m.lockedOutAngle), y: Math.sin(m.lockedOutAngle) };
+        const bx = sunVec.x + outVec.x;
+        const by = sunVec.y + outVec.y;
+        if (Math.hypot(bx, by) > 0.01) {
+          const n = normalizeVec(bx, by);
+          m.normalAngle = Math.atan2(n.y, n.x);
+        }
+      }
+
+      // Check cloud obstruction on sun-to-mirror segment.
+      let blocked = false;
+      if (!wardActive) {
+        for (const c of rt.clouds) {
+          if (segmentIntersectsEllipse(rt.sun.x, rt.sun.y, m.x, m.y, c.x, c.y, c.rx, c.ry)) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      m.cloudBlocked = blocked;
+      m.sunIntensity = clamp((blocked ? 0.14 : 1) * rt.sun.lightLevel, 0.08, 1);
+
+      const nx = Math.cos(m.normalAngle);
+      const ny = Math.sin(m.normalAngle);
+      const refl = reflectDir(incoming.x, incoming.y, nx, ny);
+      m.reflectedDir = refl;
+
+      // Cast reflected ray against glyphstones.
+      let bestDist = 1480;
+      let hitIdx = -1;
+      for (const g of rt.glyphs) {
+        const vx = g.x - m.x;
+        const vy = g.y - m.y;
+        const proj = vx * refl.x + vy * refl.y;
+        if (proj < 14 || proj > bestDist) continue;
+        const perp = Math.abs(vx * -refl.y + vy * refl.x);
+        if (perp <= g.radius + 11) {
+          bestDist = proj;
+          hitIdx = g.index;
+        }
+      }
+
+      m.hitGlyphIndex = hitIdx;
+      m.hitPoint = {
+        x: m.x + refl.x * bestDist,
+        y: m.y + refl.y * bestDist
+      };
+
+      if (hitIdx >= 0) {
+        const target = rt.glyphs[hitIdx];
+        target.lit = true;
+        target.litIntensity = Math.min(1.25, target.litIntensity + m.sunIntensity);
+      }
+    }
+  }
+
+  function stepFixedPlay(dt) {
+    const rt = state.runtime;
+    const level = LEVELS[rt.chapterIndex];
+
+    rt.tickCount += 1;
+    rt.timeElapsed += dt;
+    rt.timeLeft = Math.max(0, rt.duration - rt.timeElapsed);
+
+    // Sun position & eclipse curve.
+    rt.sun.progress = clamp(rt.timeElapsed / rt.duration, 0, 1);
+    const pos = computeSunPosition(level, rt.sun.progress);
+    rt.sun.x = pos.x;
+    rt.sun.y = pos.y;
+
+    if (level.eclipse.enabled) {
+      const { startFrac, peakFrac, endFrac, minLight } = level.eclipse;
+      let ecl = 0;
+      if (rt.sun.progress >= startFrac && rt.sun.progress <= endFrac) {
+        if (rt.sun.progress <= peakFrac) {
+          ecl = (rt.sun.progress - startFrac) / Math.max(0.001, peakFrac - startFrac);
+        } else {
+          ecl = (endFrac - rt.sun.progress) / Math.max(0.001, endFrac - peakFrac);
+        }
+      }
+      rt.sun.eclipseFactor = clamp(ecl, 0, 1);
+      rt.sun.lightLevel = 1 - rt.sun.eclipseFactor * (1 - minLight);
+    } else {
+      rt.sun.eclipseFactor = 0;
+      rt.sun.lightLevel = 1;
+    }
+
+    // Update charms timers & cooldowns.
+    for (const key of ['sunLock', 'skyWard']) {
+      const ch = rt.charms[key];
+      if (!ch.available) continue;
+      if (ch.active) {
+        ch.remaining -= dt;
+        if (ch.remaining <= 0) {
+          ch.active = false;
+          ch.remaining = 0;
+          ch.cooldown = ch.cooldownMax;
+        }
+      } else if (ch.cooldown > 0) {
+        ch.cooldown = Math.max(0, ch.cooldown - dt);
+      }
+    }
+
+    // Keyboard rotation (A/D or ArrowLeft/ArrowRight).
+    const rotLeft = state.keysHeld.has('a') || state.keysHeld.has('arrowleft');
+    const rotRight = state.keysHeld.has('d') || state.keysHeld.has('arrowright');
+    const selMirror = rt.mirrors[rt.selectedMirrorIndex];
+    if (selMirror && (rotLeft || rotRight)) {
+      const rotSpeed = 1.65;
+      const dir = (rotRight ? 1 : 0) - (rotLeft ? 1 : 0);
+      selMirror.normalAngle = normalizeAngle(selMirror.normalAngle + dir * rotSpeed * dt);
+      if (rt.charms.sunLock.active) {
+        const incoming = normalizeVec(selMirror.x - rt.sun.x, selMirror.y - rt.sun.y);
+        const refl = reflectDir(incoming.x, incoming.y, Math.cos(selMirror.normalAngle), Math.sin(selMirror.normalAngle));
+        selMirror.lockedOutAngle = Math.atan2(refl.y, refl.x);
+      }
+    }
+
+    // Wind & haboob disturbance.
+    if (level.wind.enabled) {
+      rt.wind.gustPhase += (dt * Math.PI * 2) / Math.max(1, level.wind.gustPeriod);
+      const gust = Math.max(0, Math.sin(rt.wind.gustPhase));
+      const strength = level.wind.baseStrength + gust * level.wind.gustStrength;
+      rt.wind.current = strength;
+
+      if (!rt.charms.skyWard.active) {
+        rt.mirrors.forEach((m, i) => {
+          const drift = Math.sin(rt.timeElapsed * 1.3 + i * 2.1) * strength;
+          m.normalAngle = normalizeAngle(m.normalAngle + drift * dt);
+        });
+      }
+
+      const dustSpeed = 180 + strength * 760;
+      for (const p of rt.dust) {
+        p.x += dustSpeed * p.speedMul * dt;
+        p.y += Math.sin(rt.timeElapsed * 2 + p.len) * 16 * dt;
+        if (p.x > CANVAS_WIDTH + p.len) {
+          p.x = -p.len;
+        }
+      }
+    } else {
+      rt.wind.current = 0;
+    }
+
+    // Drifting clouds.
+    for (const c of rt.clouds) {
+      c.x += c.speed * dt;
+      if (c.x - c.rx > CANVAS_WIDTH + 60) {
+        c.x = -c.rx - 40;
+      }
+    }
+
+    // Moving glyphstones.
+    for (const g of rt.glyphs) {
+      if (g.ampX > 0 || g.ampY > 0) {
+        const w = rt.timeElapsed * g.speed + g.phase;
+        g.x = g.baseX + Math.sin(w) * g.ampX;
+        g.y = g.baseY + Math.cos(w * 1.3) * g.ampY;
+      }
+    }
+
+    // Cast beams after updating sun, clouds, wind, and glyph positions.
+    updateBeamsAndOptics(level, rt);
+
+    // Charge / decay glyphstones.
+    let chargeSum = 0;
+    let awakened = 0;
+    for (const g of rt.glyphs) {
+      if (g.lit) {
+        const gain = level.chargeRate * g.litIntensity * dt;
+        g.charge = clamp(g.charge + gain, 0, 1);
+        if (g.charge >= 1 && !g.awakened) {
+          g.awakened = true;
+          playTone(659.25 + awakened * 65, 0.14, 'triangle', 0.045);
+        }
+      } else if (level.decayRate > 0 && !g.awakened) {
+        g.charge = clamp(g.charge - level.decayRate * dt, 0, 1);
+      }
+
+      if (g.awakened) awakened += 1;
+      chargeSum += g.charge;
+    }
+
+    rt.awakenedCount = awakened;
+    rt.totalCharge = rt.glyphs.length > 0 ? chargeSum / rt.glyphs.length : 0;
+    rt.heartCharge = rt.totalCharge;
+
+    if (awakened === rt.glyphs.length && rt.glyphs.length > 0) {
+      enterResultState();
+    } else if (rt.timeLeft <= 0) {
+      enterLoseState();
+    }
+  }
+
+  function stepFixed(dt) {
+    state.fixedStepsTotal += 1;
+
+    if (state.mode === STATES.MENU) {
+      state.menuElapsed += dt;
+      return;
+    }
+
+    if (state.mode === STATES.PLAY && !state.paused && !state.openPanel) {
+      stepFixedPlay(dt);
+    }
+  }
+
+  /* ----------------------- Pointer Aiming Controls ----------------------- */
+
+  function getCanvasCoords(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
+    if (!rect || rect.width === 0 || rect.height === 0) return { x: CANVAS_WIDTH * 0.5, y: CANVAS_HEIGHT * 0.5 };
+    return {
+      x: ((clientX - rect.left) / rect.width) * CANVAS_WIDTH,
+      y: ((clientY - rect.top) / rect.height) * CANVAS_HEIGHT
+    };
+  }
+
+  function findMirrorNear(x, y, maxDist = 48) {
+    let best = -1;
+    let bestD = maxDist;
+    for (const m of state.runtime.mirrors) {
+      const d = Math.hypot(m.x - x, m.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = m.index;
+      }
+    }
+    return best;
+  }
+
+  if (canvas.addEventListener) {
+    canvas.addEventListener('pointerdown', (e) => {
+      if (state.mode !== STATES.PLAY || state.paused || state.openPanel) return;
+      const pt = getCanvasCoords(e.clientX, e.clientY);
+      const hitMirror = findMirrorNear(pt.x, pt.y, 52);
+      if (hitMirror >= 0) {
+        state.runtime.selectedMirrorIndex = hitMirror;
+        state.runtime.isAiming = true;
+        state.runtime.aimTarget = null;
+        playTone(480, 0.05, 'sine', 0.03);
+      } else {
+        // Clicking/tapping anywhere else aims the currently selected mirror toward that point.
+        aimMirrorAtPoint(state.runtime.selectedMirrorIndex, pt.x, pt.y);
+        state.runtime.isAiming = true;
+        state.runtime.aimTarget = pt;
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (state.mode !== STATES.PLAY || state.paused || state.openPanel || !state.runtime.isAiming) return;
+      const pt = getCanvasCoords(e.clientX, e.clientY);
+      aimMirrorAtPoint(state.runtime.selectedMirrorIndex, pt.x, pt.y);
+      state.runtime.aimTarget = pt;
+    });
+
+    const stopAim = () => {
+      state.runtime.isAiming = false;
+      state.runtime.aimTarget = null;
+    };
+    canvas.addEventListener('pointerup', stopAim);
+    canvas.addEventListener('pointercancel', stopAim);
+  }
+
+  /* ----------------------- UI & Keyboard Wiring ----------------------- */
+
+  if (ui.btnStart) ui.btnStart.addEventListener('click', startOrAdvance);
   if (ui.btnRestart) ui.btnRestart.addEventListener('click', restartChapter);
   if (ui.btnPause) ui.btnPause.addEventListener('click', togglePause);
   if (ui.btnChapter) ui.btnChapter.addEventListener('click', () => togglePanel('chapterPanel'));
@@ -482,7 +1174,10 @@
   if (ui.btnResults) ui.btnResults.addEventListener('click', () => togglePanel('resultsPanel'));
   if (ui.btnTheme) ui.btnTheme.addEventListener('click', toggleTheme);
   if (ui.resultsRetryBtn) ui.resultsRetryBtn.addEventListener('click', restartChapter);
-  if (ui.resultsNextBtn) ui.resultsNextBtn.addEventListener('click', startOrResume);
+  if (ui.resultsNextBtn) ui.resultsNextBtn.addEventListener('click', startOrAdvance);
+  if (ui.outcomeChaptersBtn) ui.outcomeChaptersBtn.addEventListener('click', () => togglePanel('chapterPanel'));
+  if (ui.outcomeRetryBtn) ui.outcomeRetryBtn.addEventListener('click', restartChapter);
+  if (ui.outcomeNextBtn) ui.outcomeNextBtn.addEventListener('click', startOrAdvance);
 
   const closeButtons = document.querySelectorAll ? document.querySelectorAll('[data-close-panel]') : [];
   closeButtons.forEach((btn) => {
@@ -492,17 +1187,17 @@
     });
   });
 
-  // Keyboard shortcuts: Enter (Start), R (Restart), Esc (Pause), T (Chapter), M (Sound)
   window.addEventListener('keydown', (event) => {
     const tag = event.target && event.target.tagName ? event.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
 
     const key = event.key.toLowerCase();
+    state.keysHeld.add(key);
 
     if (event.key === 'Enter' && tag !== 'button') {
       event.preventDefault();
-      startOrResume();
+      startOrAdvance();
     } else if (key === 'r') {
       event.preventDefault();
       restartChapter();
@@ -515,12 +1210,36 @@
     } else if (key === 'm') {
       event.preventDefault();
       toggleSound();
+    } else if (key === 'q') {
+      event.preventDefault();
+      activateSunLock();
+    } else if (key === 'e') {
+      event.preventDefault();
+      activateSkyWard();
+    } else if (event.key === 'Tab' && state.mode === STATES.PLAY && !state.openPanel) {
+      event.preventDefault();
+      const count = state.runtime.mirrors.length;
+      if (count > 0) {
+        const delta = event.shiftKey ? -1 : 1;
+        state.runtime.selectedMirrorIndex = (state.runtime.selectedMirrorIndex + delta + count) % count;
+        playTone(460, 0.04, 'sine', 0.025);
+      }
+    } else if (/^[1-9]$/.test(key) && state.mode === STATES.PLAY && !state.openPanel) {
+      const idx = parseInt(key, 10) - 1;
+      if (idx < state.runtime.mirrors.length) {
+        state.runtime.selectedMirrorIndex = idx;
+        playTone(460 + idx * 45, 0.04, 'sine', 0.025);
+      }
     }
+  });
+
+  window.addEventListener('keyup', (event) => {
+    state.keysHeld.delete(event.key.toLowerCase());
   });
 
   /* ----------------------- Canvas Rendering ----------------------- */
 
-  function drawSky(t, pal) {
+  function drawSky(pal, sunX, sunY, eclipseFactor) {
     const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
     sky.addColorStop(0.0, pal.skyTop);
     sky.addColorStop(0.28, pal.skyMidA);
@@ -530,56 +1249,52 @@
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-    // Subtle moving sun arc.
-    const arcPhase = state.phase === 'active' ? (state.runTime * 0.06) : (t * 0.04);
-    const sunX = CANVAS_WIDTH * 0.5 + Math.sin(arcPhase) * 210;
-    const sunY = 216 + Math.abs(Math.sin(arcPhase)) * 42;
-    const pulse = 1 + Math.sin(t * 1.1) * 0.03;
+    if (eclipseFactor > 0.01) {
+      ctx.fillStyle = `rgba(18, 12, 24, ${eclipseFactor * 0.42})`;
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    }
 
-    const outerGlow = ctx.createRadialGradient(sunX, sunY, 18, sunX, sunY, 275 * pulse);
-    outerGlow.addColorStop(0.0, 'rgba(255, 246, 200, 0.88)');
-    outerGlow.addColorStop(0.22, 'rgba(255, 212, 120, 0.44)');
-    outerGlow.addColorStop(0.58, 'rgba(229, 145, 58, 0.14)');
+    const pulse = 1 + Math.sin(state.menuElapsed * 1.1 + state.runtime.timeElapsed * 1.2) * 0.03;
+    const glowScale = 1 - eclipseFactor * 0.25;
+    const outerGlow = ctx.createRadialGradient(sunX, sunY, 16, sunX, sunY, 240 * pulse * glowScale);
+    outerGlow.addColorStop(0.0, `rgba(255, 246, 200, ${0.86 * (1 - eclipseFactor * 0.35)})`);
+    outerGlow.addColorStop(0.25, `rgba(255, 212, 120, ${0.42 * (1 - eclipseFactor * 0.3)})`);
+    outerGlow.addColorStop(0.6, 'rgba(229, 145, 58, 0.14)');
     outerGlow.addColorStop(1.0, 'rgba(229, 145, 58, 0)');
     ctx.fillStyle = outerGlow;
     ctx.beginPath();
-    ctx.arc(sunX, sunY, 275 * pulse, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, 240 * pulse * glowScale, 0, Math.PI * 2);
     ctx.fill();
 
-    // Sun disc (with eclipse hint when Chapter 5 is selected).
-    const chapter = CHAPTERS[state.selectedChapterIndex];
-    const disc = ctx.createRadialGradient(sunX, sunY - 12, 8, sunX, sunY, 64);
+    // Sun disc.
+    const disc = ctx.createRadialGradient(sunX, sunY - 10, 6, sunX, sunY, 48);
     disc.addColorStop(0.0, '#fffce8');
     disc.addColorStop(0.72, '#ffe18b');
     disc.addColorStop(1.0, '#f3ad4a');
     ctx.fillStyle = disc;
     ctx.beginPath();
-    ctx.arc(sunX, sunY, 64, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, 48, 0, Math.PI * 2);
     ctx.fill();
 
-    if (chapter.eclipse) {
-      ctx.save();
-      ctx.fillStyle = state.theme === 'dark' ? 'rgba(22, 14, 24, 0.72)' : 'rgba(72, 44, 28, 0.56)';
+    // Eclipse shadow disc sweeping over sun.
+    if (eclipseFactor > 0.01) {
+      const offset = (1 - eclipseFactor) * 44;
+      ctx.fillStyle = state.theme === 'dark' ? 'rgba(18, 12, 24, 0.88)' : 'rgba(62, 38, 22, 0.72)';
       ctx.beginPath();
-      ctx.arc(sunX + 18, sunY - 6, 54, 0, Math.PI * 2);
+      ctx.arc(sunX + offset, sunY - offset * 0.2, 44, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
     }
 
-    // Subtle sunbeam rays radiating from the disc.
-    ctx.save();
-    ctx.translate(sunX, sunY);
-    ctx.rotate(t * 0.04);
-    ctx.strokeStyle = 'rgba(255, 239, 184, 0.15)';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 12; i++) {
-      const angle = (i * Math.PI) / 6;
+    // Sky Ward dome halo around the sun when active.
+    if (state.mode === STATES.PLAY && state.runtime.charms.skyWard.active) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(124, 230, 215, 0.78)';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(angle) * 82, Math.sin(angle) * 82);
-      ctx.lineTo(Math.cos(angle) * 145, Math.sin(angle) * 145);
+      ctx.arc(sunX, sunY, 72, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   function drawDunes(pal) {
@@ -645,8 +1360,7 @@
     drawPylon(22, 1);
     drawPylon(CANVAS_WIDTH - 22, -1);
 
-    const pillarXs = [292, 948];
-    for (const px of pillarXs) {
+    for (const px of [292, 948]) {
       ctx.fillStyle = pal.pillar;
       ctx.fillRect(px, 444, 40, 144);
       ctx.fillStyle = pal.pillarCap;
@@ -654,11 +1368,11 @@
       ctx.fillRect(px - 8, 578, 56, 10);
     }
 
-    // Center sunwell shrine pedestal.
+    // Center sunwell pedestal.
     ctx.fillStyle = pal.pylon;
-    ctx.fillRect(540, 560, 200, 28);
+    ctx.fillRect(540, 562, 200, 26);
     ctx.fillStyle = pal.pylonCornice;
-    ctx.fillRect(566, 540, 148, 20);
+    ctx.fillRect(566, 544, 148, 18);
 
     ctx.save();
     ctx.strokeStyle = pal.ring;
@@ -669,7 +1383,257 @@
     ctx.restore();
   }
 
-  function drawTitleOverlay(pal) {
+  function drawHeartCrystal(charge) {
+    const cx = 640;
+    const cy = 626;
+    const glowR = 30 + charge * 46;
+
+    ctx.save();
+    const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, glowR);
+    glow.addColorStop(0, `rgba(255, 240, 180, ${0.28 + charge * 0.6})`);
+    glow.addColorStop(0.55, `rgba(124, 230, 215, ${0.12 + charge * 0.35})`);
+    glow.addColorStop(1, 'rgba(124, 230, 215, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Diamond crystal shape.
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 28);
+    ctx.lineTo(cx + 22, cy);
+    ctx.lineTo(cx, cy + 28);
+    ctx.lineTo(cx - 22, cy);
+    ctx.closePath();
+    ctx.fillStyle = charge >= 1 ? '#fff7cf' : '#2f3d44';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ffe59c';
+    ctx.stroke();
+
+    // Fill height inside crystal.
+    if (charge > 0) {
+      ctx.save();
+      ctx.clip();
+      const fillTop = cy + 28 - charge * 56;
+      const grad = ctx.createLinearGradient(0, fillTop, 0, cy + 28);
+      grad.addColorStop(0, '#fff7cf');
+      grad.addColorStop(0.5, '#7ce6d7');
+      grad.addColorStop(1, '#dfa247');
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - 24, fillTop, 48, 60);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawClouds(rt) {
+    for (const c of rt.clouds) {
+      ctx.save();
+      ctx.fillStyle = rt.charms.skyWard.active ? 'rgba(200, 224, 235, 0.24)' : 'rgba(62, 46, 54, 0.68)';
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rt.charms.skyWard.active ? 'rgba(220, 240, 246, 0.2)' : 'rgba(92, 68, 72, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(c.x - c.rx * 0.28, c.y - 10, c.rx * 0.55, c.ry * 0.72, 0, 0, Math.PI * 2);
+      ctx.ellipse(c.x + c.rx * 0.26, c.y - 6, c.rx * 0.5, c.ry * 0.66, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawWindDust(rt) {
+    if (!rt.dust.length || rt.charms.skyWard.active) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(246, 208, 134, 0.28)';
+    ctx.lineWidth = 1.6;
+    for (const p of rt.dust) {
+      ctx.globalAlpha = p.alpha * clamp(rt.wind.current * 2.6, 0.2, 1);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + p.len, p.y + 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawBeam(x1, y1, x2, y2, intensity, isReflected) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = clamp(intensity, 0.14, 1);
+
+    ctx.strokeStyle = isReflected ? 'rgba(255, 224, 128, 0.34)' : 'rgba(255, 232, 152, 0.20)';
+    ctx.lineWidth = isReflected ? 16 : 12;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.strokeStyle = isReflected ? '#fff6cc' : '#ffea9e';
+    ctx.lineWidth = isReflected ? 4.5 : 3;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawGlyphstone(g) {
+    ctx.save();
+    const r = g.radius;
+
+    // Halo when lit or awakened.
+    if (g.lit || g.awakened) {
+      const halo = ctx.createRadialGradient(g.x, g.y, r * 0.4, g.x, g.y, r * 2.2);
+      halo.addColorStop(0, g.awakened ? 'rgba(255, 240, 175, 0.72)' : 'rgba(124, 230, 215, 0.56)');
+      halo.addColorStop(1, 'rgba(124, 230, 215, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, r * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Carved stone body.
+    ctx.fillStyle = g.awakened ? '#7d5b24' : '#3a291a';
+    ctx.beginPath();
+    ctx.arc(g.x, g.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = g.awakened ? '#ffe89c' : g.lit ? '#7ce6d7' : '#a87d4a';
+    ctx.stroke();
+
+    // Charge ring arc.
+    if (g.charge > 0) {
+      ctx.strokeStyle = g.awakened ? '#fff6c9' : '#7ce6d7';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * g.charge);
+      ctx.stroke();
+    }
+
+    // Carved center symbol.
+    ctx.strokeStyle = g.awakened ? '#fff8d6' : g.lit ? '#c2fff5' : 'rgba(246, 213, 152, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (g.symbol === 'sun') {
+      ctx.arc(g.x, g.y, 7, 0, Math.PI * 2);
+    } else if (g.symbol === 'eye') {
+      ctx.ellipse(g.x, g.y, 11, 6, 0, 0, Math.PI * 2);
+    } else if (g.symbol === 'diamond') {
+      ctx.moveTo(g.x, g.y - 10);
+      ctx.lineTo(g.x + 9, g.y);
+      ctx.lineTo(g.x, g.y + 10);
+      ctx.lineTo(g.x - 9, g.y);
+      ctx.closePath();
+    } else {
+      ctx.moveTo(g.x, g.y - 10);
+      ctx.lineTo(g.x, g.y + 10);
+      ctx.moveTo(g.x - 8, g.y);
+      ctx.lineTo(g.x + 8, g.y);
+    }
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawMirror(m, selected, pal) {
+    ctx.save();
+    // Stone pedestal.
+    ctx.fillStyle = pal.pylonCornice;
+    ctx.fillRect(m.x - 16, m.y + 10, 32, 46);
+
+    if (selected) {
+      ctx.strokeStyle = '#ffe6a3';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 44, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Mirror face rotated perpendicular to normal.
+    const tangentAngle = m.normalAngle + Math.PI / 2;
+    ctx.translate(m.x, m.y);
+    ctx.rotate(tangentAngle);
+
+    ctx.fillStyle = '#5c3b1c';
+    ctx.fillRect(-m.width / 2, -6, m.width, 12);
+    ctx.fillStyle = selected ? '#fff6cf' : '#c9e9ea';
+    ctx.fillRect(-m.width / 2 + 4, -3, m.width - 8, 6);
+    ctx.restore();
+
+    // Index badge.
+    ctx.save();
+    ctx.font = '700 12px "Barlow", "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = selected ? '#ffe6a3' : '#fdf1d6';
+    ctx.fillText(String(m.index + 1), m.x, m.y + 34);
+    ctx.restore();
+  }
+
+  function drawPlayHUD(pal) {
+    const rt = state.runtime;
+    const level = LEVELS[rt.chapterIndex];
+
+    ctx.save();
+    const boxY = 14;
+    const boxH = 44;
+
+    const drawPill = (x, w, label, value, accent) => {
+      ctx.fillStyle = pal.hudBg;
+      ctx.strokeStyle = accent || pal.hudBorder;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(x, boxY, w, boxH, 8) : ctx.rect(x, boxY, w, boxH);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 10px "Barlow", "Segoe UI", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = pal.hudMuted;
+      ctx.fillText(label, x + 12, boxY + 15);
+
+      ctx.font = '700 16px "Cinzel", Georgia, serif';
+      ctx.fillStyle = pal.hudText;
+      ctx.fillText(value, x + 12, boxY + 34);
+    };
+
+    const pct = `${Math.round(rt.totalCharge * 100)}% (${rt.awakenedCount}/${rt.glyphs.length})`;
+    const timeStr = `${rt.timeLeft.toFixed(1)}s`;
+    const parStr = `${level.parSeconds}s`;
+
+    drawPill(280, 185, 'CHARGE', pct);
+    drawPill(477, 130, 'TIME', timeStr, rt.timeLeft < 15 ? 'rgba(226, 120, 74, 0.85)' : pal.hudBorder);
+    drawPill(619, 110, 'PAR', parStr);
+
+    // Sun Lock (Q) status pill.
+    const sl = rt.charms.sunLock;
+    const slText = !sl.available
+      ? '—'
+      : sl.active
+        ? `ON ${Math.ceil(sl.remaining)}s`
+        : sl.cooldown > 0
+          ? `CD ${Math.ceil(sl.cooldown)}s`
+          : 'READY';
+    drawPill(741, 148, 'SUN LOCK [Q]', slText, sl.active ? '#ffe6a3' : pal.hudBorder);
+
+    // Sky Ward (E) status pill.
+    const sw = rt.charms.skyWard;
+    const swText = !sw.available
+      ? '—'
+      : sw.active
+        ? `ON ${Math.ceil(sw.remaining)}s`
+        : sw.cooldown > 0
+          ? `CD ${Math.ceil(sw.cooldown)}s`
+          : 'READY';
+    drawPill(901, 148, 'SKY WARD [E]', swText, sw.active ? '#7ce6d7' : pal.hudBorder);
+
+    ctx.restore();
+  }
+
+  function drawMenuOverlay(pal) {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -716,73 +1680,10 @@
     ctx.fillStyle = pal.subtitle;
     ctx.fillText(GAME_SUBTITLE, centerX, titleY + 80);
 
+    const level = LEVELS[state.selectedChapterIndex];
     ctx.font = '600 13px "Barlow", "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = pal.rule;
-    const chapter = CHAPTERS[state.selectedChapterIndex];
-    ctx.fillText(
-      `Press Enter or Click Start · Chapter ${chapter.id}: ${chapter.title}`,
-      centerX,
-      titleY + 114
-    );
-
-    ctx.restore();
-  }
-
-  function drawActiveStageMarkers(pal) {
-    const chapter = CHAPTERS[state.selectedChapterIndex];
-    const centerX = CANVAS_WIDTH * 0.5;
-
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    // Placeholder mirror plinth indicators matching chapter mirror count.
-    for (let i = 0; i < chapter.mirrors; i++) {
-      const span = chapter.mirrors === 1 ? 0 : 420;
-      const x = centerX - span / 2 + (span / Math.max(1, chapter.mirrors - 1)) * i;
-      const y = 516;
-      ctx.fillStyle = pal.pylonCornice;
-      ctx.fillRect(x - 24, y + 18, 48, 72);
-      ctx.strokeStyle = '#ffe6a3';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(x - 28, y + 8);
-      ctx.lineTo(x + 28, y - 8);
-      ctx.stroke();
-
-      ctx.font = '700 12px "Barlow", "Segoe UI", sans-serif';
-      ctx.fillStyle = '#fff3cf';
-      ctx.fillText(`M${i + 1}`, x, y + 48);
-    }
-
-    // Placeholder glyphstone outlines matching chapter glyph count.
-    for (let g = 0; g < chapter.glyphs; g++) {
-      const spread = 560;
-      const gx = centerX - spread / 2 + (spread / Math.max(1, chapter.glyphs - 1)) * g;
-      const gy = 344 + (g % 2 === 0 ? 0 : 34);
-      ctx.strokeStyle = 'rgba(124, 230, 215, 0.72)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(gx, gy, 24, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.font = '700 11px "Barlow", "Segoe UI", sans-serif';
-      ctx.fillStyle = 'rgba(220, 255, 248, 0.9)';
-      ctx.fillText(`G${g + 1}`, gx, gy);
-    }
-
-    // Compact chapter header badge inside active canvas view.
-    ctx.font = '700 16px "Cinzel", Georgia, serif';
-    ctx.fillStyle = pal.subtitle;
-    ctx.fillText(`CHAPTER ${chapter.id}: ${chapter.title.toUpperCase()}`, centerX, 58);
-
-    ctx.font = '500 13px "Barlow", "Segoe UI", sans-serif';
-    ctx.fillStyle = pal.rule;
-    ctx.fillText(
-      `Par ${chapter.parSeconds}s · Mirrors: ${chapter.mirrors} · Glyphs: ${chapter.glyphs}`,
-      centerX,
-      82
-    );
+    ctx.fillText(`Press Enter or Click Start · Chapter ${level.id}: ${level.title}`, centerX, titleY + 114);
 
     ctx.restore();
   }
@@ -813,53 +1714,116 @@
 
   function render() {
     const pal = CANVAS_PALETTES[state.theme] || CANVAS_PALETTES.dark;
+    const rt = state.runtime;
+    const level = LEVELS[rt.chapterIndex];
+
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-    drawSky(state.elapsed, pal);
-    drawDunes(pal);
-    drawTempleSilhouette(pal);
-    if (state.phase === 'ready') {
-      drawTitleOverlay(pal);
+
+    if (state.mode === STATES.MENU) {
+      const sunX = CANVAS_WIDTH * 0.5 + Math.sin(state.menuElapsed * 0.16) * 200;
+      const sunY = 216 + Math.abs(Math.sin(state.menuElapsed * 0.16)) * 38;
+      drawSky(pal, sunX, sunY, level.eclipse.enabled ? 0.55 : 0);
+      drawDunes(pal);
+      drawTempleSilhouette(pal);
+      drawHeartCrystal(0);
+      drawMenuOverlay(pal);
     } else {
-      drawActiveStageMarkers(pal);
+      drawSky(pal, rt.sun.x, rt.sun.y, rt.sun.eclipseFactor);
+      drawDunes(pal);
+      drawTempleSilhouette(pal);
+
+      // Incoming & reflected beams.
+      for (const m of rt.mirrors) {
+        drawBeam(rt.sun.x, rt.sun.y, m.x, m.y, m.sunIntensity * 0.65, false);
+        if (m.hitPoint) {
+          drawBeam(m.x, m.y, m.hitPoint.x, m.hitPoint.y, m.sunIntensity, true);
+        }
+      }
+
+      drawClouds(rt);
+      drawWindDust(rt);
+
+      for (const g of rt.glyphs) {
+        drawGlyphstone(g);
+      }
+      for (const m of rt.mirrors) {
+        drawMirror(m, m.index === rt.selectedMirrorIndex, pal);
+      }
+
+      drawHeartCrystal(rt.heartCharge);
+      drawPlayHUD(pal);
     }
+
     drawCornerGlyphMarks(pal);
   }
 
-  function tick(timestamp) {
+  /* ----------------------- Main Fixed 60 Hz Loop ----------------------- */
+
+  function frame(timestamp) {
     if (!state.lastFrameTime) {
       state.lastFrameTime = timestamp;
     }
-    const dt = Math.min((timestamp - state.lastFrameTime) / 1000, 0.05);
+    const rawDt = (timestamp - state.lastFrameTime) / 1000;
     state.lastFrameTime = timestamp;
-    state.elapsed += dt;
-    if (state.phase === 'active' && !state.openPanel) {
-      state.runTime += dt;
+
+    const clampedDt = clamp(rawDt, 0, MAX_FRAME_DT);
+    state.accumulator += clampedDt;
+
+    let steps = 0;
+    while (state.accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+      stepFixed(FIXED_DT);
+      state.accumulator -= FIXED_DT;
+      steps += 1;
+    }
+    if (steps === MAX_STEPS_PER_FRAME) {
+      state.accumulator = 0;
     }
 
     render();
-    state.animationFrameId = window.requestAnimationFrame(tick);
+    state.animationFrameId = window.requestAnimationFrame(frame);
   }
 
-  // Apply initial theme, sound, and status state.
+  // Initial setup.
   applyTheme(state.theme);
   applySoundUI();
   updateStatusUI();
 
-  // Read-only handle for verification and future debugging.
+  // Structured API for inspection & deterministic verification.
   window.GlyphHeliostat = Object.freeze({
     width: CANVAS_WIDTH,
     height: CANVAS_HEIGHT,
     stageTargetHeight: 780,
+    fixedHz: FIXED_HZ,
+    fixedDt: FIXED_DT,
+    states: STATES,
+    levels: LEVELS,
     title: 'Glyph Heliostat',
     subtitle: GAME_SUBTITLE,
-    chapterCount: CHAPTERS.length,
-    getPhase: () => state.phase,
+    chapterCount: LEVELS.length,
+    getMode: () => state.mode,
+    getPhase: () => state.mode,
+    isPaused: () => state.paused,
     getTheme: () => state.theme,
     isSoundEnabled: () => state.soundEnabled,
     getSelectedChapter: () => state.selectedChapterIndex + 1,
-    getOpenPanel: () => state.openPanel
+    getOpenPanel: () => state.openPanel,
+    getFixedStepsTotal: () => state.fixedStepsTotal,
+    getRuntimeSnapshot: () => ({
+      chapterId: state.runtime.chapterId,
+      tickCount: state.runtime.tickCount,
+      timeElapsed: state.runtime.timeElapsed,
+      timeLeft: state.runtime.timeLeft,
+      mirrors: state.runtime.mirrors.length,
+      glyphs: state.runtime.glyphs.length,
+      awakenedCount: state.runtime.awakenedCount,
+      totalCharge: state.runtime.totalCharge,
+      score: state.runtime.score,
+      stars: state.runtime.stars,
+      sunLockActive: state.runtime.charms.sunLock.active,
+      skyWardActive: state.runtime.charms.skyWard.active
+    })
   });
 
   render();
-  state.animationFrameId = window.requestAnimationFrame(tick);
+  state.animationFrameId = window.requestAnimationFrame(frame);
 })();

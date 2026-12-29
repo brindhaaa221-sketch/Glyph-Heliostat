@@ -4,14 +4,12 @@ A 2D mirror and sunlight puzzle game set across golden sandstone temples and sun
 
 ## Current Phase
 
-**Phase 2 — Responsive Sandstone/Gold UI Shell**
-- Responsive `1280×780` sandstone and gold UI stage wrapping the `1280×720` HTML5 Canvas.
-- Subtitle: *"Catch the sun in your mission, wake glyph stones before the eclipse"*.
-- `Cinzel` and `Barlow` font stacks with local zero-dependency fallbacks.
-- Persistent **Light / Dark** theme toggle (`Sunlit Sandstone` and `Eclipse Obsidian`).
-- Six control buttons with keyboard shortcuts: **Start (`Enter`)**, **Restart (`R`)**, **Pause (`Esc`)**, **Chapter (`T`)**, **Sound (`M`)**, and **Results**.
-- Four quick-help cards covering Aim Mirrors, Wake Glyphs, Sun Lock (`Q`), and Sky Ward (`E`).
-- Chapter selection and results/records panels wired to `localStorage` (chapters unlock in order; direct entry with no dialogues or cutscenes).
+**Phase 3 — Fixed 60 Hz Loop, State Machine & Core Gameplay**
+- Implemented a fixed `60 Hz` accumulator simulation loop (`FIXED_DT = 1/60s`) with spiral-of-death clamping (`MAX_FRAME_DT = 0.1s`, `MAX_STEPS_PER_FRAME = 5`).
+- Explicit game states: **`MENU`**, **`PLAY`**, **`RESULT`**, and **`LOSE`**, with pause freezing simulation cleanly inside `PLAY`.
+- Consolidated all five chapters' config and layout data into a single **`LEVELS`** array.
+- Rebuilds runtime state from scratch (`buildRuntimeState`) on every chapter load, retry, restart, or next action.
+- Implemented live sunlight reflection raycasting, pointer & keyboard mirror aiming, glyph charging/decay, **Sun Lock (`Q`)**, **Sky Ward (`E`)**, haboob wind, drifting clouds, Chapter 5 eclipse, Heart Crystal/Sunwell charging, in-canvas HUD, scoring/stars, `localStorage` persistence, and outcome overlays.
 
 ## Tech Stack
 

@@ -539,6 +539,45 @@ kbd {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.outcome-card {
+  width: min(100%, 560px);
+  text-align: center;
+}
+
+.outcome-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card);
+  font-family: var(--font-ui);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold-main);
+}
+
+.outcome-badge--lose {
+  color: var(--danger-amber);
+  border-color: rgba(226, 120, 74, 0.55);
+}
+
+.outcome-stars {
+  margin: 14px 0 6px;
+  font-size: 2rem;
+  letter-spacing: 0.22em;
+  line-height: 1;
+  color: var(--gold-bright);
+  text-shadow: 0 0 18px rgba(255, 214, 102, 0.55);
+}
+
+.outcome-card .panel-actions {
+  justify-content: center;
 }
 
 /* Four Help Cards */

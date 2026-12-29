@@ -108,6 +108,33 @@
             <p>Press <kbd>Esc</kbd> or <kbd>Enter</kbd> to resume</p>
           </div>
         </section>
+
+        <!-- Chapter Outcome Overlay (RESULT / LOSE) -->
+        <section class="overlay-panel" id="outcomePanel" aria-labelledby="outcomeTitle" hidden>
+          <div class="panel-card outcome-card">
+            <div class="panel-header">
+              <h2 id="outcomeTitle">Chapter Complete</h2>
+              <span class="outcome-badge" id="outcomeBadge">RESULT</span>
+            </div>
+            <div class="outcome-stars" id="outcomeStars" aria-label="Stars awarded"></div>
+            <p class="panel-caption" id="outcomeSubtitle"></p>
+            <div class="results-summary" id="outcomeMetrics"></div>
+            <div class="panel-actions">
+              <button type="button" class="gold-btn" id="outcomeChaptersBtn">
+                <span class="btn-label">Chapters</span>
+                <kbd>T</kbd>
+              </button>
+              <button type="button" class="gold-btn" id="outcomeRetryBtn">
+                <span class="btn-label">Retry</span>
+                <kbd>R</kbd>
+              </button>
+              <button type="button" class="gold-btn gold-btn--primary" id="outcomeNextBtn">
+                <span class="btn-label">Next</span>
+                <kbd>Enter</kbd>
+              </button>
+            </div>
+          </div>
+        </section>
       </div>
     </main>
 
