@@ -1237,100 +1237,313 @@
     state.keysHeld.delete(event.key.toLowerCase());
   });
 
+  /* ----------------------- Deterministic Starfield ----------------------- */
+
+  const STARS = Object.freeze(
+    Array.from({ length: 84 }, (_, i) => {
+      const seedA = Math.sin((i + 1) * 12.9898) * 43758.5453;
+      const seedB = Math.sin((i + 1) * 78.233) * 24634.6345;
+      const seedC = Math.sin((i + 1) * 39.425) * 17931.1234;
+      const frac = (n) => n - Math.floor(n);
+      const rx = frac(seedA);
+      const ry = frac(seedB);
+      const rz = frac(seedC);
+      return Object.freeze({
+        x: 24 + rx * (CANVAS_WIDTH - 48),
+        y: 14 + ry * 320,
+        radius: 0.9 + rz * 1.9,
+        phase: rz * Math.PI * 2,
+        speed: 1.2 + rx * 2.4,
+        sparkle: i % 11 === 0
+      });
+    })
+  );
+
+  function hexToRgb(hex) {
+    const clean = hex.replace('#', '');
+    const num = parseInt(clean, 16);
+    return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+  }
+
+  function lerpColor(hexA, hexB, t) {
+    const k = clamp(t, 0, 1);
+    const a = hexToRgb(hexA);
+    const b = hexToRgb(hexB);
+    const r = Math.round(a[0] + (b[0] - a[0]) * k);
+    const g = Math.round(a[1] + (b[1] - a[1]) * k);
+    const bl = Math.round(a[2] + (b[2] - a[2]) * k);
+    return `rgb(${r}, ${g}, ${bl})`;
+  }
+
   /* ----------------------- Canvas Rendering ----------------------- */
 
-  function drawSky(pal, sunX, sunY, eclipseFactor) {
-    const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
-    sky.addColorStop(0.0, pal.skyTop);
-    sky.addColorStop(0.28, pal.skyMidA);
-    sky.addColorStop(0.56, pal.skyMidB);
-    sky.addColorStop(0.78, pal.skyLow);
-    sky.addColorStop(1.0, pal.skyBottom);
+  function drawSky(pal, sunX, sunY, eclipseFactor, sunProgress = 0.5) {
+    const t = state.menuElapsed + state.runtime.timeElapsed;
+    // Daylight factor is highest near midday (sunProgress ~ 0.5), dimmer at dawn/sunset.
+    const dayArc = Math.sin(clamp(sunProgress, 0, 1) * Math.PI);
+    const twilight = clamp(1 - dayArc * 0.92 + eclipseFactor * 0.85, 0, 1);
+
+    const sky = ctx.createLinearGradient(0, 0, 0, 520);
+    if (state.theme === 'dark') {
+      sky.addColorStop(0.0, lerpColor('#242f52', '#101222', twilight));
+      sky.addColorStop(0.28, lerpColor('#634138', '#2a1d32', twilight * 0.8));
+      sky.addColorStop(0.56, lerpColor('#d1823c', '#8f472e', twilight * 0.72));
+      sky.addColorStop(0.80, lerpColor('#f2c771', '#d1783c', twilight * 0.65));
+      sky.addColorStop(1.0, lerpColor('#f6d794', '#c06b34', twilight * 0.6));
+    } else {
+      sky.addColorStop(0.0, lerpColor('#5c89b8', '#415078', twilight * 0.65));
+      sky.addColorStop(0.28, lerpColor('#c2a586', '#8d6c68', twilight * 0.55));
+      sky.addColorStop(0.58, lerpColor('#f2cb80', '#df8d52', twilight * 0.55));
+      sky.addColorStop(0.82, lerpColor('#fce4a8', '#f0b26a', twilight * 0.55));
+      sky.addColorStop(1.0, lerpColor('#ffe9b8', '#e59d54', twilight * 0.5));
+    }
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
+    // Subtle eclipse twilight wash.
     if (eclipseFactor > 0.01) {
-      ctx.fillStyle = `rgba(18, 12, 24, ${eclipseFactor * 0.42})`;
+      ctx.fillStyle = `rgba(14, 10, 24, ${eclipseFactor * 0.44})`;
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     }
 
-    const pulse = 1 + Math.sin(state.menuElapsed * 1.1 + state.runtime.timeElapsed * 1.2) * 0.03;
-    const glowScale = 1 - eclipseFactor * 0.25;
-    const outerGlow = ctx.createRadialGradient(sunX, sunY, 16, sunX, sunY, 240 * pulse * glowScale);
-    outerGlow.addColorStop(0.0, `rgba(255, 246, 200, ${0.86 * (1 - eclipseFactor * 0.35)})`);
-    outerGlow.addColorStop(0.25, `rgba(255, 212, 120, ${0.42 * (1 - eclipseFactor * 0.3)})`);
-    outerGlow.addColorStop(0.6, 'rgba(229, 145, 58, 0.14)');
-    outerGlow.addColorStop(1.0, 'rgba(229, 145, 58, 0)');
+    // Twinkling stars (prominent in dark theme, dawn/dusk, and during eclipse).
+    const baseStarAlpha = state.theme === 'dark' ? 0.34 + twilight * 0.58 : 0.08 + eclipseFactor * 0.72 + twilight * 0.16;
+    if (baseStarAlpha > 0.04) {
+      ctx.save();
+      for (const s of STARS) {
+        const yFade = clamp(1 - s.y / 360, 0, 1);
+        const twinkle = 0.55 + 0.45 * Math.sin(t * s.speed + s.phase);
+        const alpha = baseStarAlpha * yFade * twinkle;
+        if (alpha <= 0.02) continue;
+
+        ctx.fillStyle = `rgba(255, 246, 214, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (s.sparkle && alpha > 0.25) {
+          ctx.strokeStyle = `rgba(255, 248, 224, ${alpha * 0.85})`;
+          ctx.lineWidth = 1;
+          const arm = s.radius * 3.1;
+          ctx.beginPath();
+          ctx.moveTo(s.x - arm, s.y);
+          ctx.lineTo(s.x + arm, s.y);
+          ctx.moveTo(s.x, s.y - arm);
+          ctx.lineTo(s.x, s.y + arm);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Atmospheric horizon glow band.
+    const horizonGrad = ctx.createLinearGradient(0, 390, 0, 520);
+    horizonGrad.addColorStop(0.0, 'rgba(255, 224, 150, 0)');
+    horizonGrad.addColorStop(0.55, `rgba(255, 214, 128, ${state.theme === 'dark' ? 0.26 : 0.38})`);
+    horizonGrad.addColorStop(1.0, `rgba(240, 168, 84, ${state.theme === 'dark' ? 0.18 : 0.28})`);
+    ctx.fillStyle = horizonGrad;
+    ctx.fillRect(0, 390, CANVAS_WIDTH, 130);
+
+    // Subtle crisp desert horizon line shimmer.
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 240, 196, ${0.22 * (1 - eclipseFactor * 0.5)})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 474);
+    ctx.lineTo(CANVAS_WIDTH, 474);
+    ctx.stroke();
+    ctx.restore();
+
+    // Volumetric sun halo & corona.
+    const pulse = 1 + Math.sin(t * 1.15) * 0.03;
+    const glowScale = 1 - eclipseFactor * 0.22;
+    const outerGlow = ctx.createRadialGradient(sunX, sunY, 14, sunX, sunY, 265 * pulse * glowScale);
+    outerGlow.addColorStop(0.0, `rgba(255, 248, 208, ${0.92 * (1 - eclipseFactor * 0.28)})`);
+    outerGlow.addColorStop(0.22, `rgba(255, 214, 122, ${0.46 * (1 - eclipseFactor * 0.24)})`);
+    outerGlow.addColorStop(0.55, 'rgba(232, 148, 60, 0.16)');
+    outerGlow.addColorStop(1.0, 'rgba(232, 148, 60, 0)');
     ctx.fillStyle = outerGlow;
     ctx.beginPath();
-    ctx.arc(sunX, sunY, 240 * pulse * glowScale, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, 265 * pulse * glowScale, 0, Math.PI * 2);
     ctx.fill();
 
-    // Sun disc.
+    // Delicate rotating sun rays.
+    ctx.save();
+    ctx.translate(sunX, sunY);
+    ctx.rotate(t * 0.045);
+    ctx.strokeStyle = `rgba(255, 240, 188, ${0.18 * (1 - eclipseFactor * 0.35)})`;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      const inner = i % 2 === 0 ? 60 : 66;
+      const outer = i % 2 === 0 ? 128 : 98;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+      ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Blazing solar disc.
     const disc = ctx.createRadialGradient(sunX, sunY - 10, 6, sunX, sunY, 48);
-    disc.addColorStop(0.0, '#fffce8');
-    disc.addColorStop(0.72, '#ffe18b');
+    disc.addColorStop(0.0, '#fffef2');
+    disc.addColorStop(0.68, '#ffe394');
     disc.addColorStop(1.0, '#f3ad4a');
     ctx.fillStyle = disc;
     ctx.beginPath();
     ctx.arc(sunX, sunY, 48, 0, Math.PI * 2);
     ctx.fill();
 
-    // Eclipse shadow disc sweeping over sun.
+    // Eclipse shadow disc sweeping across with golden corona ring.
     if (eclipseFactor > 0.01) {
       const offset = (1 - eclipseFactor) * 44;
-      ctx.fillStyle = state.theme === 'dark' ? 'rgba(18, 12, 24, 0.88)' : 'rgba(62, 38, 22, 0.72)';
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 224, 148, ${0.68 * eclipseFactor})`;
+      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(sunX + offset, sunY - offset * 0.2, 44, 0, Math.PI * 2);
+      ctx.arc(sunX, sunY, 49, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = state.theme === 'dark' ? 'rgba(16, 11, 22, 0.92)' : 'rgba(58, 36, 22, 0.78)';
+      ctx.beginPath();
+      ctx.arc(sunX + offset, sunY - offset * 0.18, 44, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
 
     // Sky Ward dome halo around the sun when active.
     if (state.mode === STATES.PLAY && state.runtime.charms.skyWard.active) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(124, 230, 215, 0.78)';
+      ctx.strokeStyle = 'rgba(124, 230, 215, 0.82)';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(sunX, sunY, 72, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 238, 178, 0.36)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 82, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
   }
 
-  function drawDunes(pal) {
-    ctx.fillStyle = pal.duneFar;
+  function drawDunes(pal, sunX = CANVAS_WIDTH * 0.5) {
+    // 1. Distant hazy golden sand dunes on the horizon.
+    const farGrad = ctx.createLinearGradient(0, 428, 0, 560);
+    farGrad.addColorStop(0, state.theme === 'dark' ? '#b87639' : '#dfb06d');
+    farGrad.addColorStop(1, pal.duneFar);
+    ctx.fillStyle = farGrad;
     ctx.beginPath();
-    ctx.moveTo(0, 500);
-    ctx.quadraticCurveTo(220, 445, 480, 492);
-    ctx.quadraticCurveTo(790, 540, 1020, 466);
-    ctx.quadraticCurveTo(1160, 428, CANVAS_WIDTH, 474);
+    ctx.moveTo(0, 488);
+    ctx.quadraticCurveTo(180, 434, 385, 474);
+    ctx.quadraticCurveTo(590, 514, 795, 452);
+    ctx.quadraticCurveTo(1000, 396, 1170, 456);
+    ctx.lineTo(CANVAS_WIDTH, 470);
     ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT);
     ctx.lineTo(0, CANVAS_HEIGHT);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = pal.duneMid;
+    // Sunlit horizon dune crest highlight.
+    ctx.save();
+    ctx.strokeStyle = state.theme === 'dark' ? 'rgba(255, 224, 152, 0.28)' : 'rgba(255, 246, 208, 0.52)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(0, 558);
-    ctx.quadraticCurveTo(310, 505, 640, 560);
-    ctx.quadraticCurveTo(960, 610, CANVAS_WIDTH, 536);
+    ctx.moveTo(0, 488);
+    ctx.quadraticCurveTo(180, 434, 385, 474);
+    ctx.quadraticCurveTo(590, 514, 795, 452);
+    ctx.quadraticCurveTo(1000, 396, 1170, 456);
+    ctx.lineTo(CANVAS_WIDTH, 470);
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Mid dune ridge with shaded leeward face & subtle sand-dune crest.
+    const midGrad = ctx.createLinearGradient(0, 488, 0, 610);
+    midGrad.addColorStop(0, state.theme === 'dark' ? '#955a27' : '#c98e49');
+    midGrad.addColorStop(1, pal.duneMid);
+    ctx.fillStyle = midGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, 528);
+    ctx.quadraticCurveTo(220, 476, 468, 534);
+    ctx.quadraticCurveTo(730, 588, 995, 502);
+    ctx.quadraticCurveTo(1145, 458, CANVAS_WIDTH, 512);
     ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT);
     ctx.lineTo(0, CANVAS_HEIGHT);
     ctx.closePath();
     ctx.fill();
 
+    // Shaded slip face on far right mid-dune.
+    ctx.fillStyle = state.theme === 'dark' ? 'rgba(42, 22, 10, 0.28)' : 'rgba(92, 52, 18, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(995, 502);
+    ctx.quadraticCurveTo(1110, 535, CANVAS_WIDTH, 560);
+    ctx.lineTo(CANVAS_WIDTH, 600);
+    ctx.lineTo(860, 600);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. Sweeping foreground dune shoulders flanking the temple courtyard.
+    ctx.fillStyle = state.theme === 'dark' ? '#5e3718' : '#9c642e';
+    ctx.beginPath();
+    ctx.moveTo(0, 566);
+    ctx.quadraticCurveTo(150, 524, 300, 588);
+    ctx.lineTo(0, 588);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(CANVAS_WIDTH, 562);
+    ctx.quadraticCurveTo(1120, 520, 980, 588);
+    ctx.lineTo(CANVAS_WIDTH, 588);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle wind-rippled curves on the mid dunes.
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 228, 168, 0.12)';
+    ctx.lineWidth = 1;
+    for (let r = 0; r < 4; r++) {
+      const y = 516 + r * 14;
+      ctx.beginPath();
+      ctx.moveTo(80 + r * 28, y);
+      ctx.quadraticCurveTo(260 + r * 12, y - 6, 420 + r * 18, y + 4);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(810 - r * 18, y + 4);
+      ctx.quadraticCurveTo(960, y - 8, 1140 - r * 22, y + 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 4. Sandstone temple courtyard floor with warm sunward gradient.
     const floor = ctx.createLinearGradient(0, 588, 0, CANVAS_HEIGHT);
     floor.addColorStop(0, pal.floorTop);
     floor.addColorStop(1, pal.floorBottom);
     ctx.fillStyle = floor;
     ctx.fillRect(0, 588, CANVAS_WIDTH, CANVAS_HEIGHT - 588);
 
+    // Subtle sun glow streak across the courtyard stones.
+    const sunSpill = ctx.createRadialGradient(sunX * 0.5 + 320, 594, 18, sunX * 0.5 + 320, 620, 340);
+    sunSpill.addColorStop(0, 'rgba(255, 214, 132, 0.16)');
+    sunSpill.addColorStop(1, 'rgba(255, 214, 132, 0)');
+    ctx.fillStyle = sunSpill;
+    ctx.fillRect(0, 588, CANVAS_WIDTH, CANVAS_HEIGHT - 588);
+
+    // Carved perspective paving seams.
     ctx.strokeStyle = pal.seam;
     ctx.lineWidth = 1.5;
-    for (let x = 80; x < CANVAS_WIDTH; x += 120) {
+    for (let x = 60; x < CANVAS_WIDTH; x += 116) {
       ctx.beginPath();
       ctx.moveTo(x, 588);
-      ctx.lineTo(x + (x - CANVAS_WIDTH * 0.5) * 0.16, CANVAS_HEIGHT);
+      ctx.lineTo(x + (x - CANVAS_WIDTH * 0.5) * 0.19, CANVAS_HEIGHT);
+      ctx.stroke();
+    }
+    for (const fy of [618, 658, 700]) {
+      ctx.beginPath();
+      ctx.moveTo(0, fy);
+      ctx.lineTo(CANVAS_WIDTH, fy);
       ctx.stroke();
     }
     ctx.beginPath();
@@ -1339,91 +1552,295 @@
     ctx.stroke();
   }
 
-  function drawTempleSilhouette(pal) {
+  function drawTempleSilhouette(pal, sunX = CANVAS_WIDTH * 0.5, crystalGlow = 0) {
     const drawPylon = (x, mirrorDir) => {
+      const topLeftX = mirrorDir > 0 ? x + 26 : x - 152;
+      const topWidth = 126;
+
+      // Battered sandstone pylon body.
       ctx.fillStyle = pal.pylon;
       ctx.beginPath();
       ctx.moveTo(x, 588);
-      ctx.lineTo(x + 28 * mirrorDir, 330);
-      ctx.lineTo(x + 150 * mirrorDir, 330);
+      ctx.lineTo(x + 26 * mirrorDir, 326);
+      ctx.lineTo(x + 152 * mirrorDir, 326);
       ctx.lineTo(x + 178 * mirrorDir, 588);
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = pal.pylonCornice;
-      ctx.fillRect(mirrorDir > 0 ? x + 18 : x - 160, 314, 142, 18);
+      // Sunward rim highlight.
+      const facingSun = (mirrorDir > 0 && sunX > 180) || (mirrorDir < 0 && sunX < 1100);
+      if (facingSun) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 224, 152, 0.28)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(x + 152 * mirrorDir, 326);
+        ctx.lineTo(x + 178 * mirrorDir, 588);
+        ctx.stroke();
+        ctx.restore();
+      }
 
+      // Stepped cornice & lintel cap.
+      ctx.fillStyle = pal.pylonCornice;
+      ctx.fillRect(topLeftX - 10, 310, topWidth + 20, 16);
+      ctx.fillRect(topLeftX - 4, 326, topWidth + 8, 8);
+
+      // Horizontal carved frieze bands.
+      ctx.fillStyle = 'rgba(246, 213, 152, 0.14)';
+      ctx.fillRect(topLeftX + 6, 356, topWidth - 12, 5);
+      ctx.fillRect(topLeftX + 2, 412, topWidth - 4, 4);
+
+      // Recessed sanctuary doorway niche.
       ctx.fillStyle = pal.pylonNiche;
-      ctx.fillRect(mirrorDir > 0 ? x + 68 : x - 110, 388, 42, 200);
+      ctx.fillRect(topLeftX + 42, 392, 42, 196);
+
+      // Carved solar emblem relief above the doorway.
+      const emblemX = topLeftX + 63;
+      const emblemY = 374;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 228, 158, ${0.28 + crystalGlow * 0.42})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(emblemX, emblemY, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(emblemX - 24, emblemY);
+      ctx.lineTo(emblemX - 13, emblemY);
+      ctx.moveTo(emblemX + 13, emblemY);
+      ctx.lineTo(emblemX + 24, emblemY);
+      ctx.stroke();
+      ctx.restore();
     };
 
-    drawPylon(22, 1);
-    drawPylon(CANVAS_WIDTH - 22, -1);
+    drawPylon(16, 1);
+    drawPylon(CANVAS_WIDTH - 16, -1);
 
-    for (const px of [292, 948]) {
+    // Pillared colonnade helper (fluted sandstone shafts + lotus capitals + plinths).
+    const drawPillar = (px, topY, height, width) => {
+      // Architrave/capital shadow.
       ctx.fillStyle = pal.pillar;
-      ctx.fillRect(px, 444, 40, 144);
+      ctx.fillRect(px, topY, width, height);
+
+      // Subtle vertical fluting lines.
+      ctx.save();
+      ctx.strokeStyle = 'rgba(24, 12, 4, 0.25)';
+      ctx.lineWidth = 1.2;
+      for (let f = 1; f <= 3; f++) {
+        const fx = px + (width * f) / 4;
+        ctx.beginPath();
+        ctx.moveTo(fx, topY + 6);
+        ctx.lineTo(fx, topY + height - 6);
+        ctx.stroke();
+      }
+      // Highlight edge facing the center/sun.
+      const sideX = px < CANVAS_WIDTH * 0.5 ? px + width - 3 : px + 1;
+      ctx.fillStyle = `rgba(255, 224, 152, ${0.18 + crystalGlow * 0.28})`;
+      ctx.fillRect(sideX, topY + 4, 2.5, height - 8);
+      ctx.restore();
+
+      // Lotus capital.
       ctx.fillStyle = pal.pillarCap;
-      ctx.fillRect(px - 6, 434, 52, 12);
-      ctx.fillRect(px - 8, 578, 56, 10);
+      ctx.beginPath();
+      ctx.moveTo(px - 8, topY - 8);
+      ctx.lineTo(px + width + 8, topY - 8);
+      ctx.lineTo(px + width + 2, topY + 6);
+      ctx.lineTo(px - 2, topY + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(px - 10, topY - 14, width + 20, 7);
+
+      // Stepped plinth base.
+      ctx.fillStyle = pal.pillarCap;
+      ctx.fillRect(px - 6, topY + height - 8, width + 12, 8);
+      ctx.fillStyle = pal.pylon;
+      ctx.fillRect(px - 10, topY + height, width + 20, 7);
+    };
+
+    // Spanning stone architrave beams connecting flanking colonnade pairs.
+    ctx.fillStyle = pal.pylonCornice;
+    ctx.fillRect(216, 412, 160, 14);
+    ctx.fillRect(904, 412, 160, 14);
+    ctx.fillStyle = 'rgba(255, 228, 162, 0.18)';
+    ctx.fillRect(216, 412, 160, 3);
+    ctx.fillRect(904, 412, 160, 3);
+
+    // Outer & inner flanking pillared pairs.
+    drawPillar(228, 434, 147, 36);
+    drawPillar(328, 434, 147, 36);
+    drawPillar(916, 434, 147, 36);
+    drawPillar(1016, 434, 147, 36);
+
+    // Low carved temple parapet connecting pillars.
+    ctx.fillStyle = pal.pylon;
+    ctx.fillRect(264, 548, 64, 40);
+    ctx.fillRect(952, 548, 64, 40);
+
+    // Center stepped Sunwell altar pedestal.
+    ctx.fillStyle = pal.pylon;
+    ctx.fillRect(508, 568, 264, 20);
+    ctx.fillStyle = pal.pylonCornice;
+    ctx.fillRect(538, 550, 204, 18);
+    ctx.fillStyle = pal.pillarCap;
+    ctx.fillRect(574, 536, 132, 14);
+
+    // Floor sunwell concentric golden inlay rings.
+    ctx.save();
+    if (crystalGlow > 0.02) {
+      const floorAura = ctx.createRadialGradient(640, 594, 12, 640, 594, 195 + crystalGlow * 130);
+      floorAura.addColorStop(0, `rgba(255, 232, 152, ${0.14 + crystalGlow * 0.42})`);
+      floorAura.addColorStop(0.55, `rgba(124, 230, 215, ${0.06 + crystalGlow * 0.22})`);
+      floorAura.addColorStop(1, 'rgba(124, 230, 215, 0)');
+      ctx.fillStyle = floorAura;
+      ctx.beginPath();
+      ctx.ellipse(640, 596, 195 + crystalGlow * 130, 44 + crystalGlow * 22, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Center sunwell pedestal.
-    ctx.fillStyle = pal.pylon;
-    ctx.fillRect(540, 562, 200, 26);
-    ctx.fillStyle = pal.pylonCornice;
-    ctx.fillRect(566, 544, 148, 18);
-
-    ctx.save();
-    ctx.strokeStyle = pal.ring;
+    ctx.strokeStyle = crystalGlow > 0.1 ? `rgba(255, 236, 178, ${0.32 + crystalGlow * 0.56})` : pal.ring;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(640, 588, 122, 18, 0, 0, Math.PI * 2);
+    ctx.ellipse(640, 588, 126, 18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(124, 230, 215, ${0.12 + crystalGlow * 0.48})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(640, 588, 154, 24, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
-  function drawHeartCrystal(charge) {
+  function drawHeartCrystal(charge, glyphs = [], awakenedCount = 0) {
     const cx = 640;
     const cy = 626;
-    const glowR = 30 + charge * 46;
+    const t = state.menuElapsed + state.runtime.timeElapsed;
+    const pulse = 1 + Math.sin(t * (2.2 + charge * 3)) * (0.04 + charge * 0.05);
+    const total = glyphs.length || 1;
+    const wakeRatio = state.mode === STATES.MENU ? charge : clamp(awakenedCount / total, 0, 1);
+    const brilliance = clamp(charge * 0.65 + wakeRatio * 0.35, 0, 1);
 
     ctx.save();
+
+    // Flowing light filaments from each awakened glyphstone into the Heart Crystal.
+    if (state.mode !== STATES.MENU) {
+      for (const g of glyphs) {
+        if (!g.awakened) continue;
+        const ctrlX = (g.x + cx) * 0.5;
+        const ctrlY = Math.min(g.y, cy) - 48;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(124, 230, 215, 0.28)';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(g.x, g.y);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, cx, cy - 12);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 244, 194, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(g.x, g.y);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, cx, cy - 12);
+        ctx.stroke();
+
+        // Traveling spark bead along the tether curve.
+        const bt = (t * 0.65 + g.index * 0.29) % 1;
+        const omt = 1 - bt;
+        const bx = omt * omt * g.x + 2 * omt * bt * ctrlX + bt * bt * cx;
+        const by = omt * omt * g.y + 2 * omt * bt * ctrlY + bt * bt * (cy - 12);
+        ctx.fillStyle = '#fff9d6';
+        ctx.beginPath();
+        ctx.arc(bx, by, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Rising vertical sunwell beacon beam when glyphs awaken.
+    if (brilliance > 0.12) {
+      const beamW = 24 + brilliance * 56;
+      const beaconGrad = ctx.createLinearGradient(0, cy - 280 - brilliance * 220, 0, cy + 20);
+      beaconGrad.addColorStop(0, 'rgba(255, 246, 200, 0)');
+      beaconGrad.addColorStop(0.55, `rgba(124, 230, 215, ${0.08 + brilliance * 0.18})`);
+      beaconGrad.addColorStop(1, `rgba(255, 232, 152, ${0.18 + brilliance * 0.36})`);
+      ctx.fillStyle = beaconGrad;
+      ctx.fillRect(cx - beamW / 2, cy - 280 - brilliance * 220, beamW, 300 + brilliance * 220);
+    }
+
+    // Expanding radial crystal aura.
+    const glowR = (34 + brilliance * 86) * pulse;
     const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, glowR);
-    glow.addColorStop(0, `rgba(255, 240, 180, ${0.28 + charge * 0.6})`);
-    glow.addColorStop(0.55, `rgba(124, 230, 215, ${0.12 + charge * 0.35})`);
-    glow.addColorStop(1, 'rgba(124, 230, 215, 0)');
+    glow.addColorStop(0, `rgba(255, 248, 210, ${0.26 + brilliance * 0.72})`);
+    glow.addColorStop(0.45, `rgba(124, 230, 215, ${0.12 + brilliance * 0.42})`);
+    glow.addColorStop(0.75, `rgba(223, 162, 71, ${0.06 + brilliance * 0.24})`);
+    glow.addColorStop(1, 'rgba(223, 162, 71, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Diamond crystal shape.
+    // Faceted outer diamond crystal.
     ctx.beginPath();
-    ctx.moveTo(cx, cy - 28);
-    ctx.lineTo(cx + 22, cy);
-    ctx.lineTo(cx, cy + 28);
-    ctx.lineTo(cx - 22, cy);
+    ctx.moveTo(cx, cy - 32);
+    ctx.lineTo(cx + 24, cy);
+    ctx.lineTo(cx, cy + 32);
+    ctx.lineTo(cx - 24, cy);
     ctx.closePath();
-    ctx.fillStyle = charge >= 1 ? '#fff7cf' : '#2f3d44';
+    ctx.fillStyle = brilliance >= 0.98 ? '#fffbe0' : '#2a373f';
     ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#ffe59c';
-    ctx.stroke();
 
-    // Fill height inside crystal.
+    // Clipped internal charging gradient fill.
     if (charge > 0) {
       ctx.save();
       ctx.clip();
-      const fillTop = cy + 28 - charge * 56;
-      const grad = ctx.createLinearGradient(0, fillTop, 0, cy + 28);
-      grad.addColorStop(0, '#fff7cf');
-      grad.addColorStop(0.5, '#7ce6d7');
+      const fillTop = cy + 32 - charge * 64;
+      const grad = ctx.createLinearGradient(0, fillTop, 0, cy + 32);
+      grad.addColorStop(0, '#fffbe0');
+      grad.addColorStop(0.45, '#7ce6d7');
       grad.addColorStop(1, '#dfa247');
       ctx.fillStyle = grad;
-      ctx.fillRect(cx - 24, fillTop, 48, 60);
+      ctx.fillRect(cx - 26, fillTop, 52, 68);
       ctx.restore();
     }
+
+    // Internal crystal facets for gem depth.
+    ctx.strokeStyle = `rgba(255, 246, 208, ${0.32 + brilliance * 0.58})`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 32);
+    ctx.lineTo(cx - 8, cy);
+    ctx.lineTo(cx, cy + 32);
+    ctx.moveTo(cx, cy - 32);
+    ctx.lineTo(cx + 8, cy);
+    ctx.lineTo(cx, cy + 32);
+    ctx.moveTo(cx - 24, cy);
+    ctx.lineTo(cx + 24, cy);
+    ctx.stroke();
+
+    // Outer crystal rim.
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = brilliance > 0.4 ? '#fff3c4' : '#e8c47a';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 32);
+    ctx.lineTo(cx + 24, cy);
+    ctx.lineTo(cx, cy + 32);
+    ctx.lineTo(cx - 24, cy);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Rising sacred ember motes as the crystal brightens.
+    const moteCount = Math.floor(brilliance * 14);
+    for (let i = 0; i < moteCount; i++) {
+      const life = (t * (0.45 + (i % 3) * 0.14) + i * 0.17) % 1;
+      const mx = cx + Math.sin(i * 3.1 + t * 1.4) * (16 + life * 34);
+      const my = cy - 10 - life * (75 + brilliance * 65);
+      const ma = (1 - life) * (0.4 + brilliance * 0.55);
+      ctx.fillStyle = i % 2 === 0 ? `rgba(255, 242, 184, ${ma})` : `rgba(124, 230, 215, ${ma})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.8 + (1 - life) * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.restore();
   }
 
@@ -1720,17 +2137,24 @@
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
     if (state.mode === STATES.MENU) {
+      const sunProgress = 0.5 + Math.sin(state.menuElapsed * 0.16) * 0.32;
       const sunX = CANVAS_WIDTH * 0.5 + Math.sin(state.menuElapsed * 0.16) * 200;
-      const sunY = 216 + Math.abs(Math.sin(state.menuElapsed * 0.16)) * 38;
-      drawSky(pal, sunX, sunY, level.eclipse.enabled ? 0.55 : 0);
-      drawDunes(pal);
-      drawTempleSilhouette(pal);
-      drawHeartCrystal(0);
+      const sunY = 188 + Math.abs(Math.sin(state.menuElapsed * 0.16)) * 46;
+      const cleared = LEVELS.filter((lvl) => {
+        const rec = state.records.chapters[lvl.id];
+        return rec && rec.completed;
+      }).length;
+      const menuCrystal = clamp(0.18 + (cleared / LEVELS.length) * 0.82, 0.18, 1);
+      drawSky(pal, sunX, sunY, level.eclipse.enabled ? 0.55 : 0, sunProgress);
+      drawDunes(pal, sunX);
+      drawTempleSilhouette(pal, sunX, menuCrystal * 0.55);
+      drawHeartCrystal(menuCrystal, [], 0);
       drawMenuOverlay(pal);
     } else {
-      drawSky(pal, rt.sun.x, rt.sun.y, rt.sun.eclipseFactor);
-      drawDunes(pal);
-      drawTempleSilhouette(pal);
+      const crystalGlow = clamp(rt.heartCharge * 0.7 + (rt.awakenedCount / Math.max(1, rt.glyphs.length)) * 0.3, 0, 1);
+      drawSky(pal, rt.sun.x, rt.sun.y, rt.sun.eclipseFactor, rt.sun.progress);
+      drawDunes(pal, rt.sun.x);
+      drawTempleSilhouette(pal, rt.sun.x, crystalGlow);
 
       // Incoming & reflected beams.
       for (const m of rt.mirrors) {
@@ -1750,7 +2174,7 @@
         drawMirror(m, m.index === rt.selectedMirrorIndex, pal);
       }
 
-      drawHeartCrystal(rt.heartCharge);
+      drawHeartCrystal(rt.heartCharge, rt.glyphs, rt.awakenedCount);
       drawPlayHUD(pal);
     }
 
