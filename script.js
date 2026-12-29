@@ -166,41 +166,51 @@
     Object.freeze({
       id: 5,
       title: 'The Eclipse',
-      summary: '4 moving glyphs, strong wind, clouds & eclipse',
-      duration: 135,
-      parSeconds: 90,
+      summary: '3 mirrors, 4 wards, double gusts, clouds & dark moon',
+      duration: 70,
+      parSeconds: 50,
+      skyPreset: 'eclipse',
       chargeRate: GLYPH_CHARGE_PER_BEAM,
-      decayRate: 5.2,
+      decayRate: 4.5,
       sunArc: Object.freeze({ startX: 180, endX: 1100, apexY: 116, horizonDrop: 98 }),
       wind: Object.freeze({
         enabled: true,
-        firstGustAt: 6,
-        minInterval: 6,
-        maxInterval: 8,
-        warnLead: 4,
+        firstGustAt: 4,
+        minInterval: 4,
+        maxInterval: 6,
+        warnLead: 2.5,
+        doubleGustChance: 0.35,
         minDeflectDeg: 18,
         maxDeflectDeg: 28,
-        gustDuration: 0.9,
+        gustDuration: 0.85,
         baseStrength: 0.13,
         gustStrength: 0.38,
         gustPeriod: 6.2
+      }),
+      cloudSchedule: Object.freeze({
+        enabled: true,
+        firstAt: 8,
+        minInterval: 8,
+        maxInterval: 11,
+        warnLead: 1.5,
+        blockDuration: 2.6
       }),
       clouds: Object.freeze([
         Object.freeze({ x: 180, y: 220, rx: 108, ry: 34, speed: 46 }),
         Object.freeze({ x: 760, y: 258, rx: 120, ry: 36, speed: 34 })
       ]),
-      eclipse: Object.freeze({ enabled: true, startFrac: 0.25, peakFrac: 0.56, endFrac: 0.86, minLight: 0.45 }),
+      eclipse: Object.freeze({ enabled: true, startFrac: 0.15, peakFrac: 0.50, endFrac: 0.85, minLight: 0.45 }),
       charms: Object.freeze(['sunLock', 'skyWard']),
       mirrors: Object.freeze([
-        Object.freeze({ x: 300, y: 534, initialNormalDeg: -102 }),
-        Object.freeze({ x: 640, y: 556, initialNormalDeg: -90 }),
-        Object.freeze({ x: 980, y: 534, initialNormalDeg: -78 })
+        Object.freeze({ x: 300, y: 524, initialNormalDeg: -102 }),
+        Object.freeze({ x: 640, y: 540, initialNormalDeg: -90 }),
+        Object.freeze({ x: 980, y: 524, initialNormalDeg: -78 })
       ]),
       glyphs: Object.freeze([
-        Object.freeze({ x: 250, y: 332, radius: GLYPH_RADIUS, ampX: 52, ampY: 22, speed: 0.92, phase: 0.1, symbol: 'sun' }),
-        Object.freeze({ x: 510, y: 282, radius: GLYPH_RADIUS, ampX: 60, ampY: 20, speed: 1.02, phase: 1.7, symbol: 'eye' }),
-        Object.freeze({ x: 770, y: 282, radius: GLYPH_RADIUS, ampX: 60, ampY: 20, speed: 0.96, phase: 3.1, symbol: 'diamond' }),
-        Object.freeze({ x: 1030, y: 332, radius: GLYPH_RADIUS, ampX: 52, ampY: 22, speed: 0.88, phase: 4.5, symbol: 'ankh' })
+        Object.freeze({ x: 240, y: 230, radius: GLYPH_RADIUS, ampX: 52, ampY: 18, speed: 0.92, phase: 0.1, symbol: 'sun' }),
+        Object.freeze({ x: 505, y: 200, radius: GLYPH_RADIUS, ampX: 58, ampY: 16, speed: 1.02, phase: 1.7, symbol: 'eye' }),
+        Object.freeze({ x: 775, y: 200, radius: GLYPH_RADIUS, ampX: 58, ampY: 16, speed: 0.96, phase: 3.1, symbol: 'diamond' }),
+        Object.freeze({ x: 1040, y: 230, radius: GLYPH_RADIUS, ampX: 52, ampY: 18, speed: 0.88, phase: 4.5, symbol: 'ankh' })
       ])
     })
   ]);
@@ -513,9 +523,21 @@
         warningRemaining: 0,
         gustTimer: 0,
         gustCount: 0,
+        doubleGustCount: 0,
+        isDoubleFollowup: false,
         shakeTimer: 0,
         hazeAlpha: 0,
         lastDeflectionDegs: []
+      },
+      cloudState: {
+        enabled: Boolean(level.cloudSchedule && level.cloudSchedule.enabled),
+        nextCloudAt: level.cloudSchedule && level.cloudSchedule.enabled ? level.cloudSchedule.firstAt : Infinity,
+        warnLead: level.cloudSchedule ? level.cloudSchedule.warnLead : 1.5,
+        blockDuration: level.cloudSchedule ? level.cloudSchedule.blockDuration : 2.6,
+        warningActive: false,
+        warningRemaining: 0,
+        blockTimer: 0,
+        eventCount: 0
       },
       charms: {
         sunLock: {
@@ -1108,18 +1130,23 @@
       m.outAngle = clampOutgoingAngle(m.outAngle);
       updateMirrorNormalFromOutAngle(m, rt.sun.x, rt.sun.y);
 
-      // Check cloud obstruction on sun-to-mirror segment.
+      // Check cloud obstruction on sun-to-mirror segment (or active timed cloud block).
       let blocked = false;
       if (!wardActive) {
-        for (const c of rt.clouds) {
-          if (segmentIntersectsEllipse(rt.sun.x, rt.sun.y, m.x, m.y, c.x, c.y, c.rx, c.ry)) {
-            blocked = true;
-            break;
+        if (rt.cloudState && rt.cloudState.blockTimer > 0) {
+          blocked = true;
+        } else {
+          for (const c of rt.clouds) {
+            if (segmentIntersectsEllipse(rt.sun.x, rt.sun.y, m.x, m.y, c.x, c.y, c.rx, c.ry)) {
+              blocked = true;
+              break;
+            }
           }
         }
       }
       m.cloudBlocked = blocked;
-      m.sunIntensity = clamp((blocked ? 0.14 : 1) * rt.sun.lightLevel, 0.08, 1);
+      const cloudSurgeBlocking = !wardActive && rt.cloudState && rt.cloudState.blockTimer > 0;
+      m.sunIntensity = cloudSurgeBlocking ? 0 : clamp((blocked ? 0.14 : 1) * rt.sun.lightLevel, 0.08, 1);
 
       const incoming = normalizeVec(m.x - rt.sun.x, m.y - rt.sun.y);
       const normalVec = { x: Math.cos(m.normalAngle), y: Math.sin(m.normalAngle) };
@@ -1279,8 +1306,16 @@
           playTone(170, 0.24, 'sawtooth', 0.032);
           w.lastDeflectionDegs = deflections;
 
-          const nextInterval = minInt + deterministicRand(w.gustCount * 59 + 7) * (maxInt - minInt);
-          w.nextGustAt += nextInterval;
+          const dblChance = level.wind.doubleGustChance || 0;
+          if (!w.isDoubleFollowup && dblChance > 0 && deterministicRand(w.gustCount * 71 + 13) < dblChance) {
+            w.isDoubleFollowup = true;
+            w.doubleGustCount += 1;
+            w.nextGustAt = rt.timeElapsed + 0.9;
+          } else {
+            w.isDoubleFollowup = false;
+            const nextInterval = minInt + deterministicRand(w.gustCount * 59 + 7) * (maxInt - minInt);
+            w.nextGustAt = rt.timeElapsed + nextInterval;
+          }
         }
       }
 
@@ -1309,6 +1344,39 @@
       rt.wind.warningRemaining = 0;
       rt.wind.shakeTimer = 0;
       rt.wind.hazeAlpha = 0;
+    }
+
+    // Timed cloud surge scheduler (Chapter 5: starts at 8s, every 8-11s, 1.5s warning, 2.6s block).
+    const cs = rt.cloudState;
+    if (cs && cs.enabled) {
+      const cSched = level.cloudSchedule;
+      const cRand = (seed) => {
+        const s = Math.sin(seed * 23.1415 + level.id * 91.7) * 43758.5453;
+        return s - Math.floor(s);
+      };
+      if (rt.charms.skyWard.active) {
+        cs.blockTimer = 0;
+        cs.warningActive = false;
+        cs.warningRemaining = 0;
+        if (cs.nextCloudAt <= rt.timeElapsed + 1.5) {
+          cs.nextCloudAt = rt.timeElapsed + 1.5;
+        }
+      } else {
+        cs.blockTimer = Math.max(0, cs.blockTimer - dt);
+        const timeToCloud = cs.nextCloudAt - rt.timeElapsed;
+        cs.warningActive = cs.blockTimer <= 0 && timeToCloud > 0 && timeToCloud <= cs.warnLead;
+        cs.warningRemaining = cs.warningActive ? timeToCloud : 0;
+
+        if (rt.timeElapsed >= cs.nextCloudAt) {
+          cs.eventCount += 1;
+          cs.blockTimer = cs.blockDuration;
+          cs.warningActive = false;
+          cs.warningRemaining = 0;
+          const nextCInt = cSched.minInterval + cRand(cs.eventCount * 37 + 5) * (cSched.maxInterval - cSched.minInterval);
+          cs.nextCloudAt = rt.timeElapsed + nextCInt;
+          playTone(196, 0.18, 'triangle', 0.03);
+        }
+      }
     }
 
     // Drifting clouds.
@@ -1669,9 +1737,17 @@
     const dayArc = Math.sin(clamp(sunProgress, 0, 1) * Math.PI);
     const twilight = clamp(1 - dayArc * 0.92 + eclipseFactor * 0.85, 0, 1);
     const isBrightMorning = skyPreset === 'morning';
+    const isEclipseSky = skyPreset === 'eclipse';
 
     const sky = ctx.createLinearGradient(0, 0, 0, 520);
-    if (isBrightMorning) {
+    if (isEclipseSky) {
+      // Deep dark eclipse palette: obsidian-indigo zenith -> smoky plum -> shadowed amber dusk.
+      sky.addColorStop(0.0, lerpColor('#090b17', '#05060d', eclipseFactor * 0.7));
+      sky.addColorStop(0.28, lerpColor('#1c142a', '#110b1c', eclipseFactor * 0.65));
+      sky.addColorStop(0.56, lerpColor('#3b1d28', '#22101a', eclipseFactor * 0.6));
+      sky.addColorStop(0.82, lerpColor('#5e2d25', '#381918', eclipseFactor * 0.55));
+      sky.addColorStop(1.0, lerpColor('#7d422a', '#4d2318', eclipseFactor * 0.5));
+    } else if (isBrightMorning) {
       // Crisp bright morning sky: cerulean upper sky warming into golden sunrise horizon.
       sky.addColorStop(0.0, lerpColor('#3f7fc4', '#2c5b96', twilight * 0.45));
       sky.addColorStop(0.28, lerpColor('#78b4e3', '#5f8fc0', twilight * 0.45));
@@ -1700,12 +1776,14 @@
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     }
 
-    // Twinkling stars (prominent in dark theme, dawn/dusk, and during eclipse; faint in bright morning).
-    const baseStarAlpha = isBrightMorning
-      ? 0.05 + eclipseFactor * 0.6
-      : state.theme === 'dark'
-        ? 0.34 + twilight * 0.58
-        : 0.08 + eclipseFactor * 0.72 + twilight * 0.16;
+    // Twinkling stars (bright in dark eclipse sky, prominent in dark theme, faint in bright morning).
+    const baseStarAlpha = isEclipseSky
+      ? 0.68 + eclipseFactor * 0.3
+      : isBrightMorning
+        ? 0.05 + eclipseFactor * 0.6
+        : state.theme === 'dark'
+          ? 0.34 + twilight * 0.58
+          : 0.08 + eclipseFactor * 0.72 + twilight * 0.16;
     if (baseStarAlpha > 0.04) {
       ctx.save();
       for (const s of STARS) {
@@ -1792,19 +1870,21 @@
     ctx.arc(sunX, sunY, 48, 0, Math.PI * 2);
     ctx.fill();
 
-    // Eclipse shadow disc sweeping across with golden corona ring.
-    if (eclipseFactor > 0.01) {
-      const offset = (1 - eclipseFactor) * 44;
+    // Dark moon crossing smoothly across the sun during the eclipse.
+    if (isEclipseSky || eclipseFactor > 0.01) {
+      const sweep = clamp((sunProgress - 0.5) * 2, -1, 1);
+      const offsetX = isEclipseSky ? sweep * 52 : (1 - eclipseFactor) * 44;
+      const offsetY = isEclipseSky ? -sweep * 10 : -(1 - eclipseFactor) * 8;
       ctx.save();
-      ctx.strokeStyle = `rgba(255, 224, 148, ${0.68 * eclipseFactor})`;
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = `rgba(255, 198, 122, ${0.42 + eclipseFactor * 0.45})`;
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.arc(sunX, sunY, 49, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.fillStyle = state.theme === 'dark' ? 'rgba(16, 11, 22, 0.92)' : 'rgba(58, 36, 22, 0.78)';
+      ctx.fillStyle = '#07060d';
       ctx.beginPath();
-      ctx.arc(sunX + offset, sunY - offset * 0.18, 44, 0, Math.PI * 2);
+      ctx.arc(sunX + offsetX, sunY + offsetY, 46, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -2542,16 +2622,27 @@
       // Clouds are cleared while Sky Ward's blue dome is active.
       return;
     }
+    const surge = rt.cloudState && rt.cloudState.blockTimer > 0;
     for (const c of rt.clouds) {
       ctx.save();
-      ctx.fillStyle = 'rgba(62, 46, 54, 0.68)';
+      ctx.fillStyle = surge ? 'rgba(20, 16, 28, 0.88)' : 'rgba(34, 26, 38, 0.72)';
       ctx.beginPath();
-      ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(c.x, c.y, c.rx * (surge ? 1.35 : 1), c.ry * (surge ? 1.25 : 1), 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(92, 68, 72, 0.55)';
+      ctx.fillStyle = surge ? 'rgba(42, 32, 52, 0.76)' : 'rgba(64, 48, 62, 0.56)';
       ctx.beginPath();
       ctx.ellipse(c.x - c.rx * 0.28, c.y - 10, c.rx * 0.55, c.ry * 0.72, 0, 0, Math.PI * 2);
       ctx.ellipse(c.x + c.rx * 0.26, c.y - 6, c.rx * 0.5, c.ry * 0.66, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Dark storm cloud bank sweeping across sun-to-mirror path during 2.6s cloud block.
+    if (surge) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(14, 12, 22, 0.68)';
+      ctx.beginPath();
+      ctx.ellipse(rt.sun.x, rt.sun.y + 42, 260, 56, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -2693,6 +2784,34 @@
       ctx.textBaseline = 'middle';
       ctx.fillStyle = shielded ? '#c6fff6' : '#ffe6a8';
       ctx.fillText(msg, CANVAS_WIDTH * 0.5, py + 14.5);
+      ctx.restore();
+    }
+
+    // Cloud surge warning (1.5s ahead) or active 2.6s beam-block pill.
+    const cs = rt.cloudState;
+    if (cs && cs.enabled && !rt.charms.skyWard.active && (cs.warningActive || cs.blockTimer > 0)) {
+      ctx.save();
+      const blocking = cs.blockTimer > 0;
+      const msg = blocking
+        ? `DARK CLOUDS BLOCKING BEAMS (${cs.blockTimer.toFixed(1)}s) · [E] SKY WARD`
+        : `DARK CLOUDS IN ${cs.warningRemaining.toFixed(1)}s · PRESS [E] SKY WARD`;
+      const pillW = 390;
+      const px = CANVAS_WIDTH * 0.5 - pillW / 2;
+      const py = rt.wind.warningActive || rt.wind.gustTimer > 0 ? 106 : 72;
+
+      ctx.fillStyle = blocking ? 'rgba(22, 16, 36, 0.90)' : 'rgba(28, 22, 44, 0.84)';
+      ctx.strokeStyle = blocking ? '#ff8b7b' : '#a8b8ff';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(px, py, pillW, 26, 13) : ctx.rect(px, py, pillW, 26);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 11.5px "Barlow", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = blocking ? '#ffd0c8' : '#dde4ff';
+      ctx.fillText(msg, CANVAS_WIDTH * 0.5, py + 13.5);
       ctx.restore();
     }
   }
@@ -3650,10 +3769,16 @@
       windWarningActive: state.runtime.wind.warningActive,
       windWarningRemaining: state.runtime.wind.warningRemaining,
       windGustCount: state.runtime.wind.gustCount,
+      windDoubleGustCount: state.runtime.wind.doubleGustCount,
       windNextGustAt: state.runtime.wind.nextGustAt,
       windShakeTimer: state.runtime.wind.shakeTimer,
       windHazeAlpha: state.runtime.wind.hazeAlpha,
       windLastDeflections: state.runtime.wind.lastDeflectionDegs,
+      cloudWarningActive: state.runtime.cloudState.warningActive,
+      cloudWarningRemaining: state.runtime.cloudState.warningRemaining,
+      cloudBlockTimer: state.runtime.cloudState.blockTimer,
+      cloudEventCount: state.runtime.cloudState.eventCount,
+      cloudNextAt: state.runtime.cloudState.nextCloudAt,
       ripplesCount: state.runtime.ripples.length,
       sparksCount: state.runtime.sparks.length,
       glyphStates: state.runtime.glyphs.map((g) => ({
