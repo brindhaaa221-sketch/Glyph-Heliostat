@@ -614,6 +614,7 @@
 
   const savedTheme = safeReadStorage(THEME_STORAGE_KEY, 'dark');
   const savedSound = safeReadStorage(SOUND_STORAGE_KEY, 'on');
+  const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
   const state = {
     mode: STATES.MENU, // MENU | PLAY | RESULT | LOSE
@@ -631,13 +632,24 @@
     animationFrameId: null,
     theme: savedTheme === 'light' ? 'light' : 'dark',
     soundEnabled: savedSound !== 'off',
+    reducedMotion: Boolean(motionQuery && motionQuery.matches),
     records: loadRecords(),
     audioCtx: null,
+    audioLog: [],
     storageKey: STORAGE_KEY
   };
 
-  function playTone(freq, duration = 0.08, type = 'sine', volume = 0.045) {
+  if (motionQuery && motionQuery.addEventListener) {
+    motionQuery.addEventListener('change', (e) => {
+      state.reducedMotion = Boolean(e.matches);
+    });
+  }
+
+  function playTone(freq, duration = 0.08, type = 'sine', volume = 0.045, delaySec = 0) {
     if (!state.soundEnabled) return;
+    state.audioLog.push({ freq, duration, type, delaySec });
+    if (state.audioLog.length > 48) state.audioLog.shift();
+
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     try {
@@ -647,19 +659,59 @@
       if (state.audioCtx.state === 'suspended') {
         state.audioCtx.resume().catch(() => {});
       }
+      const startAt = state.audioCtx.currentTime + delaySec;
       const osc = state.audioCtx.createOscillator();
       const gain = state.audioCtx.createGain();
       osc.type = type;
-      osc.frequency.setValueAtTime(freq, state.audioCtx.currentTime);
-      gain.gain.setValueAtTime(volume, state.audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, state.audioCtx.currentTime + duration);
+      osc.frequency.setValueAtTime(freq, startAt);
+      gain.gain.setValueAtTime(volume, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
       osc.connect(gain);
       gain.connect(state.audioCtx.destination);
-      osc.start();
-      osc.stop(state.audioCtx.currentTime + duration);
+      osc.start(startAt);
+      osc.stop(startAt + duration);
     } catch (_) {
       // Ignore audio errors in environments without audio hardware.
     }
+  }
+
+  function playSelectSound(index = 0) {
+    playTone(440 + index * 45, 0.055, 'sine', 0.032);
+  }
+
+  function playWarningSound(kind = 'wind') {
+    if (kind === 'cloud') {
+      playTone(293.66, 0.12, 'triangle', 0.035, 0);
+      playTone(261.63, 0.16, 'triangle', 0.032, 0.11);
+    } else {
+      playTone(220, 0.13, 'sawtooth', 0.025, 0);
+      playTone(196, 0.16, 'sawtooth', 0.022, 0.12);
+    }
+  }
+
+  function playCharmSound(kind = 'sunLock') {
+    if (kind === 'skyWard') {
+      playTone(523.25, 0.12, 'sine', 0.04, 0);
+      playTone(659.25, 0.16, 'triangle', 0.04, 0.06);
+      playTone(783.99, 0.22, 'sine', 0.038, 0.12);
+    } else {
+      playTone(587.33, 0.10, 'triangle', 0.04, 0);
+      playTone(880, 0.18, 'triangle', 0.038, 0.06);
+    }
+  }
+
+  function playWinFanfare(isFinal = false) {
+    const notes = isFinal
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
+      : [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, idx) => {
+      playTone(f, 0.22, 'triangle', 0.048, idx * 0.075);
+    });
+  }
+
+  function playLoseSound() {
+    playTone(293.66, 0.16, 'triangle', 0.035, 0);
+    playTone(220.0, 0.24, 'sawtooth', 0.03, 0.12);
   }
 
   function announce(message) {
@@ -1070,7 +1122,7 @@
     state.keysHeld.clear();
     closePanels();
     renderOutcomeOverlay();
-    playTone(784, 0.14, 'triangle', 0.055);
+    playWinFanfare(rt.isFinalVictory);
     announce(`Chapter ${level.id} complete! ${stars} stars, score ${score}.`);
     updateStatusUI();
   }
@@ -1091,7 +1143,7 @@
     state.keysHeld.clear();
     closePanels();
     renderOutcomeOverlay();
-    playTone(220, 0.22, 'sawtooth', 0.035);
+    playLoseSound();
     announce(`Lost at ${resolvedReason}. ${resolvedDetail}`);
     updateStatusUI();
   }
@@ -1215,9 +1267,9 @@
 
   function playAwakenFanfare(index) {
     const base = 523.25 + index * 65;
-    playTone(base, 0.16, 'triangle', 0.055);
-    playTone(base * 1.25, 0.22, 'sine', 0.042);
-    playTone(base * 1.5, 0.30, 'triangle', 0.036);
+    playTone(base, 0.16, 'triangle', 0.055, 0);
+    playTone(base * 1.25, 0.22, 'sine', 0.042, 0.07);
+    playTone(base * 1.5, 0.30, 'triangle', 0.036, 0.14);
   }
 
   function findNearestAimedSleepingGlyph(rt, mirror) {
@@ -1266,7 +1318,7 @@
     aimMirrorAtPoint(mirror.index, target.x, target.y);
     spawnRipple(mirror.x, mirror.y, 'gold', 76);
     spawnRipple(target.x, target.y, 'gold', 84);
-    playTone(740, 0.12, 'triangle', 0.05);
+    playCharmSound('sunLock');
     announce(`Sun Lock activated on Glyph ${target.index + 1} for 8 seconds.`);
     return true;
   }
@@ -1281,7 +1333,7 @@
     charm.usesLeft -= 1;
     charm.remaining = charm.duration;
     spawnRipple(state.runtime.sun.x, state.runtime.sun.y, 'teal', 120);
-    playTone(622.25, 0.14, 'sine', 0.05);
+    playCharmSound('skyWard');
     announce('Sky Ward activated for 8 seconds.');
     return true;
   }
@@ -1460,9 +1512,13 @@
         }
       } else {
         // 4-second advance warning before next gust.
+        const wasWarn = w.warningActive;
         const timeToGust = w.nextGustAt - rt.timeElapsed;
         w.warningActive = timeToGust > 0 && timeToGust <= warnLead;
         w.warningRemaining = w.warningActive ? timeToGust : 0;
+        if (w.warningActive && !wasWarn) {
+          playWarningSound('wind');
+        }
 
         if (rt.timeElapsed >= w.nextGustAt) {
           w.gustCount += 1;
@@ -1545,10 +1601,14 @@
           cs.nextCloudAt = rt.timeElapsed + 1.5;
         }
       } else {
+        const wasCloudWarn = cs.warningActive;
         cs.blockTimer = Math.max(0, cs.blockTimer - dt);
         const timeToCloud = cs.nextCloudAt - rt.timeElapsed;
         cs.warningActive = cs.blockTimer <= 0 && timeToCloud > 0 && timeToCloud <= cs.warnLead;
         cs.warningRemaining = cs.warningActive ? timeToCloud : 0;
+        if (cs.warningActive && !wasCloudWarn) {
+          playWarningSound('cloud');
+        }
 
         if (rt.timeElapsed >= cs.nextCloudAt) {
           cs.eventCount += 1;
@@ -1752,7 +1812,7 @@
         state.runtime.hoverPoint = pt;
         const m = state.runtime.mirrors[hitMirror];
         spawnRipple(m.x, m.y, 'gold', 76);
-        playTone(480, 0.05, 'sine', 0.03);
+        playSelectSound(hitMirror);
       } else {
         // Clicking/tapping anywhere else aims the currently selected mirror's outgoing beam there.
         cancelSunLock();
@@ -1892,7 +1952,7 @@
         state.runtime.selectedMirrorIndex = (state.runtime.selectedMirrorIndex + delta + count) % count;
         const m = state.runtime.mirrors[state.runtime.selectedMirrorIndex];
         if (m) spawnRipple(m.x, m.y, 'gold', 64);
-        playTone(460, 0.04, 'sine', 0.025);
+        playSelectSound(state.runtime.selectedMirrorIndex);
       }
     } else if (/^[1-3]$/.test(key) && state.mode === STATES.PLAY && !state.paused && !state.openPanel) {
       const idx = parseInt(key, 10) - 1;
@@ -1900,7 +1960,7 @@
         state.runtime.selectedMirrorIndex = idx;
         const m = state.runtime.mirrors[idx];
         if (m) spawnRipple(m.x, m.y, 'gold', 64);
-        playTone(460 + idx * 45, 0.04, 'sine', 0.025);
+        playSelectSound(idx);
       }
     } else if (
       (key === 'a' || key === 'd' || key === 'arrowleft' || key === 'arrowright') &&
