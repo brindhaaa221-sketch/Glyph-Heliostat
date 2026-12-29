@@ -382,6 +382,7 @@
     btnTheme: document.getElementById('btnTheme'),
     themeIcon: document.getElementById('themeIcon'),
     themeText: document.getElementById('themeText'),
+    stageStatus: document.getElementById('stageStatus'),
     statusText: document.getElementById('statusText'),
     chapterPanel: document.getElementById('chapterPanel'),
     chapterGrid: document.getElementById('chapterGrid'),
@@ -674,6 +675,9 @@
     else if (state.mode === STATES.RESULT) label = state.runtime.isFinalVictory ? 'Sunwell Restored' : 'Complete';
     else if (state.mode === STATES.LOSE) label = 'Sunset';
 
+    if (ui.stageStatus) {
+      ui.stageStatus.hidden = state.mode === STATES.PLAY;
+    }
     if (ui.statusText) {
       ui.statusText.textContent = `Chapter ${level.id}: ${level.title} · ${label}`;
     }
@@ -2755,65 +2759,97 @@
       ctx.restore();
     }
 
-    // 4-second advance warning pill (or active gust badge).
+    const level = LEVELS[rt.chapterIndex];
+    const messages = [];
+
+    // Chapter 1 beginner tip until all glyphs are awake.
+    if (level.id === 1 && rt.awakenedCount < rt.glyphs.length) {
+      messages.push({
+        text: 'TIP: Click a mirror or press 1/2, then drag or use A/D (Shift: 6°) to wake both glyphstones',
+        bg: 'rgba(34, 22, 12, 0.84)',
+        border: '#f0c66e',
+        color: '#fff1c9',
+        w: 620
+      });
+    }
+
+    // Low time warning when <= 12s remain.
+    if (rt.timeLeft <= 12 && rt.timeLeft > 0) {
+      const targetWord = level.eclipse.enabled ? 'ECLIPSE' : 'SUNSET';
+      messages.push({
+        text: `LOW TIME! ${rt.timeLeft.toFixed(1)}s UNTIL ${targetWord}`,
+        bg: 'rgba(104, 28, 18, 0.90)',
+        border: '#ff8a6b',
+        color: '#ffe0d4',
+        w: 310
+      });
+    }
+
+    // Haboob 4-second advance warning or active gust badge.
     if (rt.wind.warningActive || rt.wind.gustTimer > 0) {
-      ctx.save();
       const shielded = rt.charms.skyWard.active;
       const isGust = rt.wind.gustTimer > 0;
-      const msg = isGust
-        ? (shielded ? 'HABOOB GUST · SHIELDED BY SKY WARD' : 'HABOOB GUST! MIRRORS DEFLECTED')
-        : (shielded
-          ? `HABOOB IN ${rt.wind.warningRemaining.toFixed(1)}s · SKY WARD ACTIVE`
-          : `HABOOB IN ${rt.wind.warningRemaining.toFixed(1)}s · PRESS [E] SKY WARD`);
-      const pillW = 360;
-      const px = CANVAS_WIDTH * 0.5 - pillW / 2;
-      const py = 72;
-
-      ctx.fillStyle = isGust
-        ? (shielded ? 'rgba(18, 62, 62, 0.86)' : 'rgba(92, 34, 16, 0.88)')
-        : (shielded ? 'rgba(18, 56, 56, 0.82)' : 'rgba(66, 36, 12, 0.86)');
-      ctx.strokeStyle = shielded ? '#7ce6d7' : '#ffbd69';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(px, py, pillW, 28, 14) : ctx.rect(px, py, pillW, 28);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.font = '700 12px "Barlow", "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = shielded ? '#c6fff6' : '#ffe6a8';
-      ctx.fillText(msg, CANVAS_WIDTH * 0.5, py + 14.5);
-      ctx.restore();
+      messages.push({
+        text: isGust
+          ? (shielded ? 'HABOOB GUST · SHIELDED BY SKY WARD' : 'HABOOB GUST! MIRRORS DEFLECTED')
+          : (shielded
+            ? `HABOOB IN ${rt.wind.warningRemaining.toFixed(1)}s · SKY WARD ACTIVE`
+            : `HABOOB IN ${rt.wind.warningRemaining.toFixed(1)}s · PRESS [E] SKY WARD`),
+        bg: isGust
+          ? (shielded ? 'rgba(18, 62, 62, 0.86)' : 'rgba(92, 34, 16, 0.88)')
+          : (shielded ? 'rgba(18, 56, 56, 0.82)' : 'rgba(66, 36, 12, 0.86)'),
+        border: shielded ? '#7ce6d7' : '#ffbd69',
+        color: shielded ? '#c6fff6' : '#ffe6a8',
+        w: 370
+      });
     }
 
-    // Cloud surge warning (1.5s ahead) or active 2.6s beam-block pill.
+    // Cloud messages in Chapter 5: warning, active beam-block, or Sky Ward cleared.
     const cs = rt.cloudState;
-    if (cs && cs.enabled && !rt.charms.skyWard.active && (cs.warningActive || cs.blockTimer > 0)) {
-      ctx.save();
-      const blocking = cs.blockTimer > 0;
-      const msg = blocking
-        ? `DARK CLOUDS BLOCKING BEAMS (${cs.blockTimer.toFixed(1)}s) · [E] SKY WARD`
-        : `DARK CLOUDS IN ${cs.warningRemaining.toFixed(1)}s · PRESS [E] SKY WARD`;
-      const pillW = 390;
-      const px = CANVAS_WIDTH * 0.5 - pillW / 2;
-      const py = rt.wind.warningActive || rt.wind.gustTimer > 0 ? 106 : 72;
+    if (cs && cs.enabled) {
+      if (rt.charms.skyWard.active) {
+        messages.push({
+          text: `CLOUDS CLEARED BY SKY WARD (${rt.charms.skyWard.remaining.toFixed(1)}s)`,
+          bg: 'rgba(14, 48, 72, 0.86)',
+          border: '#70d2ff',
+          color: '#cdeeff',
+          w: 360
+        });
+      } else if (cs.warningActive || cs.blockTimer > 0) {
+        const blocking = cs.blockTimer > 0;
+        messages.push({
+          text: blocking
+            ? `DARK CLOUDS BLOCKING BEAMS (${cs.blockTimer.toFixed(1)}s) · [E] SKY WARD`
+            : `DARK CLOUDS IN ${cs.warningRemaining.toFixed(1)}s · PRESS [E] SKY WARD`,
+          bg: blocking ? 'rgba(22, 16, 36, 0.90)' : 'rgba(28, 22, 44, 0.84)',
+          border: blocking ? '#ff8b7b' : '#a8b8ff',
+          color: blocking ? '#ffd0c8' : '#dde4ff',
+          w: 400
+        });
+      }
+    }
 
-      ctx.fillStyle = blocking ? 'rgba(22, 16, 36, 0.90)' : 'rgba(28, 22, 44, 0.84)';
-      ctx.strokeStyle = blocking ? '#ff8b7b' : '#a8b8ff';
-      ctx.lineWidth = 1.8;
+    // Render stacked message pills cleanly below the HUD bar (starting at y=106 if Sky Ward dome badge is visible, else y=76).
+    let y = rt.charms.skyWard.active ? 108 : 76;
+    ctx.save();
+    ctx.font = '700 12px "Barlow", "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const m of messages) {
+      const px = CANVAS_WIDTH * 0.5 - m.w / 2;
+      ctx.fillStyle = m.bg;
+      ctx.strokeStyle = m.border;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(px, py, pillW, 26, 13) : ctx.rect(px, py, pillW, 26);
+      ctx.roundRect ? ctx.roundRect(px, y, m.w, 26, 13) : ctx.rect(px, y, m.w, 26);
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = '700 11.5px "Barlow", "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = blocking ? '#ffd0c8' : '#dde4ff';
-      ctx.fillText(msg, CANVAS_WIDTH * 0.5, py + 13.5);
-      ctx.restore();
+      ctx.fillStyle = m.color;
+      ctx.fillText(m.text, CANVAS_WIDTH * 0.5, y + 13.5);
+      y += 32;
     }
+    ctx.restore();
   }
 
   function drawSolarArcGuide(rt) {
@@ -3441,59 +3477,159 @@
   function drawPlayHUD(pal) {
     const rt = state.runtime;
     const level = LEVELS[rt.chapterIndex];
+    const t = state.menuElapsed + rt.timeElapsed;
+    const lowTime = rt.timeLeft <= 12;
 
     ctx.save();
     const boxY = 14;
-    const boxH = 44;
+    const boxH = 52;
 
-    const drawPill = (x, w, label, value, accent) => {
+    const drawCard = (x, w, accent) => {
       ctx.fillStyle = pal.hudBg;
       ctx.strokeStyle = accent || pal.hudBorder;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(x, boxY, w, boxH, 8) : ctx.rect(x, boxY, w, boxH);
+      ctx.roundRect ? ctx.roundRect(x, boxY, w, boxH, 9) : ctx.rect(x, boxY, w, boxH);
+      ctx.fill();
+      ctx.stroke();
+    };
+
+    // 1. Chapter card
+    drawCard(24, 228);
+    ctx.font = '700 10px "Barlow", "Segoe UI", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = pal.hudMuted;
+    ctx.fillText(`CHAPTER ${level.id} / ${LEVELS.length}`, 36, boxY + 16);
+    ctx.font = '700 15px "Cinzel", Georgia, serif';
+    ctx.fillStyle = pal.hudText;
+    ctx.fillText(level.title.toUpperCase(), 36, boxY + 37);
+
+    // 2. Awake count & glyph indicator dots
+    drawCard(262, 160);
+    ctx.font = '700 10px "Barlow", "Segoe UI", sans-serif';
+    ctx.fillStyle = pal.hudMuted;
+    ctx.fillText(`AWAKE · ${Math.round(rt.totalCharge * 100)}%`, 274, boxY + 16);
+    ctx.font = '700 16px "Cinzel", Georgia, serif';
+    ctx.fillStyle = pal.hudText;
+    ctx.fillText(`${rt.awakenedCount} / ${rt.glyphs.length}`, 274, boxY + 37);
+
+    for (let i = 0; i < rt.glyphs.length; i++) {
+      const g = rt.glyphs[i];
+      const dx = 356 + i * 16;
+      const dy = boxY + 33;
+      ctx.fillStyle = g.awakened ? '#ffe57f' : g.lit ? '#7ce6d7' : 'rgba(246, 213, 152, 0.24)';
+      ctx.beginPath();
+      ctx.arc(dx, dy, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Sunset / Eclipse timer bar + Par marker + Low-time warning
+    const lowPulse = lowTime ? 0.65 + 0.35 * Math.sin(t * 7) : 0;
+    const timerAccent = lowTime ? `rgba(255, 118, 92, ${0.65 + lowPulse * 0.35})` : pal.hudBorder;
+    drawCard(432, 416, timerAccent);
+
+    const modeLabel = level.eclipse.enabled ? 'ECLIPSE' : 'SUNSET';
+    const withinPar = rt.timeElapsed <= level.parSeconds;
+    ctx.font = '700 10px "Barlow", "Segoe UI", sans-serif';
+    ctx.fillStyle = lowTime ? '#ff9f88' : pal.hudMuted;
+    ctx.fillText(`${modeLabel} · ${rt.timeLeft.toFixed(1)}s`, 444, boxY + 16);
+
+    if (lowTime) {
+      ctx.fillStyle = `rgba(255, 126, 98, ${0.7 + lowPulse * 0.3})`;
+      ctx.fillText('LOW TIME!', 582, boxY + 16);
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = withinPar ? '#ffe394' : pal.hudMuted;
+    ctx.fillText(`PAR ${level.parSeconds}s`, 836, boxY + 16);
+    ctx.textAlign = 'left';
+
+    // Time progress bar & Par marker
+    const barX = 444;
+    const barY = boxY + 29;
+    const barW = 392;
+    const barH = 10;
+    const remFrac = clamp(rt.timeLeft / Math.max(1, rt.duration), 0, 1);
+
+    ctx.fillStyle = 'rgba(18, 11, 6, 0.56)';
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(barX, barY, barW, barH, 5) : ctx.rect(barX, barY, barW, barH);
+    ctx.fill();
+
+    if (remFrac > 0) {
+      const barGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+      if (lowTime) {
+        barGrad.addColorStop(0, '#ff7354');
+        barGrad.addColorStop(1, '#ffb374');
+      } else if (level.eclipse.enabled) {
+        barGrad.addColorStop(0, '#9d7ce6');
+        barGrad.addColorStop(1, '#ffd978');
+      } else {
+        barGrad.addColorStop(0, '#dfa247');
+        barGrad.addColorStop(1, '#fff0b2');
+      }
+      ctx.fillStyle = barGrad;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(barX, barY, Math.max(6, barW * remFrac), barH, 5) : ctx.rect(barX, barY, Math.max(6, barW * remFrac), barH);
+      ctx.fill();
+    }
+
+    // Par marker tick along the remaining-time bar
+    const parFrac = clamp(1 - level.parSeconds / Math.max(1, rt.duration), 0, 1);
+    const parX = barX + barW * parFrac;
+    ctx.strokeStyle = withinPar ? '#fff7cf' : 'rgba(246, 213, 152, 0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(parX, barY - 3);
+    ctx.lineTo(parX, barY + barH + 3);
+    ctx.stroke();
+
+    // 4. Q / E Charm Chips
+    const drawCharmChip = (x, keyLabel, title, charm, activeColor) => {
+      const chipAccent = !charm.available
+        ? pal.hudBorder
+        : charm.active
+          ? activeColor
+          : charm.usesLeft > 0
+            ? 'rgba(246, 213, 152, 0.55)'
+            : pal.hudBorder;
+      drawCard(x, 194, chipAccent);
+
+      // Key badge chip [Q] / [E]
+      ctx.fillStyle = charm.active ? activeColor : 'rgba(246, 213, 152, 0.16)';
+      ctx.strokeStyle = chipAccent;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(x + 10, boxY + 12, 26, 28, 6) : ctx.rect(x + 10, boxY + 12, 26, 28);
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = '700 10px "Barlow", "Segoe UI", sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillStyle = pal.hudMuted;
-      ctx.fillText(label, x + 12, boxY + 15);
+      ctx.font = '700 13px "Cinzel", Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = charm.active ? '#1d1208' : pal.hudText;
+      ctx.fillText(keyLabel, x + 23, boxY + 31);
 
-      ctx.font = '700 16px "Cinzel", Georgia, serif';
-      ctx.fillStyle = pal.hudText;
-      ctx.fillText(value, x + 12, boxY + 34);
+      ctx.textAlign = 'left';
+      ctx.font = '700 10px "Barlow", "Segoe UI", sans-serif';
+      ctx.fillStyle = pal.hudMuted;
+      ctx.fillText(title, x + 44, boxY + 17);
+
+      const status = !charm.available
+        ? 'LOCKED'
+        : charm.active
+          ? (keyLabel === 'Q'
+            ? `G${charm.trackedGlyphIndex + 1} · ${charm.remaining.toFixed(1)}s`
+            : `WARD · ${charm.remaining.toFixed(1)}s`)
+          : charm.usesLeft > 0
+            ? `READY (${charm.usesLeft})`
+            : 'USED';
+      ctx.font = '700 13px "Cinzel", Georgia, serif';
+      ctx.fillStyle = charm.active ? activeColor : charm.usesLeft > 0 ? pal.hudText : pal.hudMuted;
+      ctx.fillText(status, x + 44, boxY + 37);
     };
 
-    const pct = `${Math.round(rt.totalCharge * 100)}% (${rt.awakenedCount}/${rt.glyphs.length})`;
-    const timeStr = `${rt.timeLeft.toFixed(1)}s`;
-    const parStr = `${level.parSeconds}s`;
-
-    drawPill(280, 185, 'CHARGE', pct);
-    drawPill(477, 130, 'TIME', timeStr, rt.timeLeft < 15 ? 'rgba(226, 120, 74, 0.85)' : pal.hudBorder);
-    drawPill(619, 110, 'PAR', parStr);
-
-    // Sun Lock (Q) status pill: shows tracked glyph & countdown, READY (1), or USED.
-    const sl = rt.charms.sunLock;
-    const slText = !sl.available
-      ? '—'
-      : sl.active
-        ? `G${sl.trackedGlyphIndex + 1} · ${sl.remaining.toFixed(1)}s`
-        : sl.usesLeft > 0
-          ? `READY (${sl.usesLeft})`
-          : 'USED';
-    drawPill(741, 148, 'SUN LOCK [Q]', slText, sl.active ? '#ffe6a3' : pal.hudBorder);
-
-    // Sky Ward (E) status pill: shows ON <time>, READY (1), or USED.
-    const sw = rt.charms.skyWard;
-    const swText = !sw.available
-      ? '—'
-      : sw.active
-        ? `ON ${sw.remaining.toFixed(1)}s`
-        : sw.usesLeft > 0
-          ? `READY (${sw.usesLeft})`
-          : 'USED';
-    drawPill(901, 148, 'SKY WARD [E]', swText, sw.active ? '#7ce6d7' : pal.hudBorder);
+    drawCharmChip(858, 'Q', 'SUN LOCK', rt.charms.sunLock, '#ffe6a3');
+    drawCharmChip(1062, 'E', 'SKY WARD', rt.charms.skyWard, '#70d2ff');
 
     ctx.restore();
   }
