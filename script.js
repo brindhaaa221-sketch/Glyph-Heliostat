@@ -21,6 +21,7 @@
   const GLYPH_CHARGE_MAX = 100;
   const GLYPH_CHARGE_PER_BEAM = 20;
   const WIN_HOLD_SECONDS = 0.6;
+  const RESET_CONFIRM_SECONDS = 3.5;
 
   const GAME_TITLE = 'GLYPH HELIOSTAT';
   const GAME_SUBTITLE = 'Catch the sun in your mission, wake glyph stones before the eclipse';
@@ -59,6 +60,9 @@
     Object.freeze({
       id: 1,
       title: 'First Light',
+      dawnDuskPhase: 'Dawn',
+      dawnDuskClass: 'dawn',
+      weatherLabel: 'Clear Dawn Sky',
       summary: '2 mirrors, 2 stationary glyphs at dawn',
       duration: 60,
       parSeconds: 15,
@@ -81,6 +85,9 @@
     Object.freeze({
       id: 2,
       title: 'Wandering Glyphs',
+      dawnDuskPhase: 'Morning',
+      dawnDuskClass: 'morning',
+      weatherLabel: 'Bright Morning Sun',
       summary: '2 mirrors, 3 horizontally moving glyphs · Sun Lock (Q)',
       duration: 60,
       parSeconds: 25,
@@ -105,6 +112,9 @@
     Object.freeze({
       id: 3,
       title: 'The Hungry Stones',
+      dawnDuskPhase: 'Midday',
+      dawnDuskClass: 'midday',
+      weatherLabel: 'Dry Desert Heat (5.5/s drain)',
       summary: '3 mirrors · moving glyphs lose charge unlit',
       duration: 105,
       parSeconds: 65,
@@ -129,6 +139,9 @@
     Object.freeze({
       id: 4,
       title: 'The Haboob',
+      dawnDuskPhase: 'Dusk',
+      dawnDuskClass: 'dusk',
+      weatherLabel: 'Haboob Sandstorm Winds',
       summary: '3 mirrors, 4 moving glyphs, 4/s drain · Sky Ward (E)',
       duration: 70,
       parSeconds: 40,
@@ -166,6 +179,9 @@
     Object.freeze({
       id: 5,
       title: 'The Eclipse',
+      dawnDuskPhase: 'Eclipse',
+      dawnDuskClass: 'eclipse',
+      weatherLabel: 'Double Gusts, Dark Clouds & Moon',
       summary: '3 mirrors, 4 wards, double gusts, clouds & dark moon',
       duration: 70,
       parSeconds: 50,
@@ -386,6 +402,9 @@
     statusText: document.getElementById('statusText'),
     chapterPanel: document.getElementById('chapterPanel'),
     chapterGrid: document.getElementById('chapterGrid'),
+    chapterRecordsSummary: document.getElementById('chapterRecordsSummary'),
+    btnResetRecords: document.getElementById('btnResetRecords'),
+    resetRecordsLabel: document.getElementById('resetRecordsLabel'),
     resultsPanel: document.getElementById('resultsPanel'),
     resultsSummary: document.getElementById('resultsSummary'),
     resultsList: document.getElementById('resultsList'),
@@ -600,6 +619,8 @@
     paused: false,
     openPanel: null, // null | 'chapterPanel' | 'resultsPanel'
     selectedChapterIndex: 0,
+    menuFocusIndex: 0,
+    resetConfirmTimer: 0,
     runtime: buildRuntimeState(0),
     keysHeld: new Set(),
     menuElapsed: 0,
@@ -705,35 +726,106 @@
     }
   }
 
+  function updateResetButtonUI() {
+    if (!ui.btnResetRecords || !ui.resetRecordsLabel) return;
+    if (state.resetConfirmTimer > 0) {
+      ui.btnResetRecords.classList.add('gold-btn--armed');
+      ui.resetRecordsLabel.textContent = `Confirm Reset (${state.resetConfirmTimer.toFixed(1)}s)`;
+    } else {
+      ui.btnResetRecords.classList.remove('gold-btn--armed');
+      ui.resetRecordsLabel.textContent = 'Reset Records';
+    }
+  }
+
+  function handleResetRecordsClick() {
+    if (state.resetConfirmTimer <= 0) {
+      state.resetConfirmTimer = RESET_CONFIRM_SECONDS;
+      updateResetButtonUI();
+      playTone(392, 0.08, 'triangle', 0.04);
+      return false;
+    }
+
+    // Confirmed within 3.5s window: safely clear localStorage and reset to Chapter 1.
+    state.resetConfirmTimer = 0;
+    state.records = { unlockedChapter: 1, chapters: {} };
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch (_) {
+      saveRecords(state.records);
+    }
+    state.selectedChapterIndex = 0;
+    state.menuFocusIndex = 0;
+    updateResetButtonUI();
+    renderChapterPanel();
+    if (state.openPanel === 'resultsPanel') {
+      renderResultsPanel();
+    }
+    updateStatusUI();
+    playTone(293.66, 0.14, 'sine', 0.045);
+    return true;
+  }
+
   function renderChapterPanel() {
     if (!ui.chapterGrid) return;
     ui.chapterGrid.innerHTML = '';
+
+    const maxUnlockedIdx = clamp(state.records.unlockedChapter - 1, 0, LEVELS.length - 1);
+    state.menuFocusIndex = clamp(state.menuFocusIndex, 0, maxUnlockedIdx);
+
+    let totalStars = 0;
+    let totalScore = 0;
+    let clearedCount = 0;
 
     LEVELS.forEach((level, index) => {
       const unlocked = level.id <= state.records.unlockedChapter;
       const rec = state.records.chapters[level.id] || {};
       const stars = clamp(Number(rec.bestStars) || 0, 0, 3);
       const starText = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+      if (rec.completed) {
+        clearedCount += 1;
+        totalStars += stars;
+        totalScore += Number(rec.bestScore) || 0;
+      }
 
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'chapter-card';
+      card.className = `chapter-card chapter-card--${level.dawnDuskClass || 'dawn'}`;
       if (index === state.selectedChapterIndex) {
         card.classList.add('chapter-card--active');
       }
+      if (index === state.menuFocusIndex && unlocked) {
+        card.classList.add('chapter-card--focused');
+      }
+      card.setAttribute('role', 'option');
+      card.setAttribute('aria-selected', index === state.menuFocusIndex ? 'true' : 'false');
       card.disabled = !unlocked;
+
+      const recordText = rec.completed
+        ? `Best: ${Number(rec.bestScore) || 0} pts · ${Number(rec.bestTime).toFixed(1)}s`
+        : (unlocked ? `Par ${level.parSeconds}s · Unplayed` : `Clear Ch ${level.id - 1} to unlock`);
+
       card.innerHTML =
         `<div class="chapter-card__num"><span>Chapter ${level.id}</span><span>${unlocked ? starText : 'Locked'}</span></div>` +
+        `<span class="chapter-card__phase">${level.dawnDuskPhase || 'Dawn'}</span>` +
         `<div class="chapter-card__title">${level.title}</div>` +
-        `<p class="chapter-card__meta">${level.summary} · Par ${level.parSeconds}s</p>`;
+        `<p class="chapter-card__weather">${level.weatherLabel || level.summary}</p>` +
+        `<p class="chapter-card__stats">${level.mirrors.length} Mirrors · ${level.glyphs.length} Glyphs</p>` +
+        `<div class="chapter-card__record">${recordText}</div>`;
 
       card.addEventListener('click', () => {
         if (!unlocked) return;
+        state.menuFocusIndex = index;
         loadChapter(index, STATES.PLAY);
       });
 
       ui.chapterGrid.appendChild(card);
     });
+
+    if (ui.chapterRecordsSummary) {
+      ui.chapterRecordsSummary.textContent =
+        `Records: ${clearedCount}/${LEVELS.length} Cleared · ${totalStars}/${LEVELS.length * 3} ★ · ${totalScore} pts`;
+    }
+    updateResetButtonUI();
   }
 
   function renderResultsPanel() {
@@ -826,6 +918,8 @@
 
   function closePanels() {
     state.openPanel = null;
+    state.resetConfirmTimer = 0;
+    updateResetButtonUI();
     if (ui.chapterPanel) ui.chapterPanel.hidden = true;
     if (ui.resultsPanel) ui.resultsPanel.hidden = true;
     updateStatusUI();
@@ -837,6 +931,7 @@
     if (opening) {
       state.openPanel = panelId;
       if (panelId === 'chapterPanel') {
+        state.menuFocusIndex = state.selectedChapterIndex;
         renderChapterPanel();
         if (ui.chapterPanel) ui.chapterPanel.hidden = false;
       } else if (panelId === 'resultsPanel') {
@@ -1517,6 +1612,11 @@
   function stepFixed(dt) {
     state.fixedStepsTotal += 1;
 
+    if (state.resetConfirmTimer > 0) {
+      state.resetConfirmTimer = Math.max(0, state.resetConfirmTimer - dt);
+      updateResetButtonUI();
+    }
+
     if (state.mode === STATES.MENU) {
       state.menuElapsed += dt;
       return;
@@ -1609,6 +1709,7 @@
   if (ui.btnSound) ui.btnSound.addEventListener('click', toggleSound);
   if (ui.btnResults) ui.btnResults.addEventListener('click', () => togglePanel('resultsPanel'));
   if (ui.btnTheme) ui.btnTheme.addEventListener('click', toggleTheme);
+  if (ui.btnResetRecords) ui.btnResetRecords.addEventListener('click', handleResetRecordsClick);
   if (ui.resultsRetryBtn) ui.resultsRetryBtn.addEventListener('click', restartChapter);
   if (ui.resultsNextBtn) ui.resultsNextBtn.addEventListener('click', startOrAdvance);
   if (ui.outcomeReturnBtn) ui.outcomeReturnBtn.addEventListener('click', returnToMenu);
@@ -1631,6 +1732,38 @@
 
     const key = event.key.toLowerCase();
     state.keysHeld.add(key);
+
+    // Keyboard navigation inside Sunset Chapter Menu
+    if (state.openPanel === 'chapterPanel') {
+      const maxUnlockedIdx = clamp(state.records.unlockedChapter - 1, 0, LEVELS.length - 1);
+      if (key === 'arrowright' || key === 'arrowdown' || key === 'd' || key === 's') {
+        event.preventDefault();
+        state.menuFocusIndex = (state.menuFocusIndex + 1) % (maxUnlockedIdx + 1);
+        renderChapterPanel();
+        playTone(460, 0.04, 'sine', 0.025);
+        return;
+      }
+      if (key === 'arrowleft' || key === 'arrowup' || key === 'a' || key === 'w') {
+        event.preventDefault();
+        state.menuFocusIndex = (state.menuFocusIndex - 1 + (maxUnlockedIdx + 1)) % (maxUnlockedIdx + 1);
+        renderChapterPanel();
+        playTone(460, 0.04, 'sine', 0.025);
+        return;
+      }
+      if ((event.key === 'Enter' || event.key === ' ') && tag !== 'button') {
+        event.preventDefault();
+        loadChapter(state.menuFocusIndex, STATES.PLAY);
+        return;
+      }
+      if (/^[1-5]$/.test(key)) {
+        const idx = parseInt(key, 10) - 1;
+        if (idx <= maxUnlockedIdx) {
+          event.preventDefault();
+          loadChapter(idx, STATES.PLAY);
+        }
+        return;
+      }
+    }
 
     if (event.key === 'Enter' && tag !== 'button') {
       event.preventDefault();
@@ -3856,6 +3989,10 @@
     isSoundEnabled: () => state.soundEnabled,
     getSelectedChapter: () => state.selectedChapterIndex + 1,
     getOpenPanel: () => state.openPanel,
+    getMenuFocusIndex: () => state.menuFocusIndex,
+    getResetConfirmTimer: () => state.resetConfirmTimer,
+    getUnlockedChapter: () => state.records.unlockedChapter,
+    resetConfirmSeconds: RESET_CONFIRM_SECONDS,
     getFixedStepsTotal: () => state.fixedStepsTotal,
     getObeliskCount: () => OBELISKS.length,
     mirrorPivotHeight: MIRROR_PIVOT_HEIGHT,

@@ -67,15 +67,30 @@
           <span id="statusText">Chapter 1: First Light · Ready</span>
         </div>
 
-        <!-- Chapter Selection Drawer -->
+        <!-- Sunset Chapter Menu -->
         <section class="overlay-panel" id="chapterPanel" aria-labelledby="chapterPanelTitle" hidden>
-          <div class="panel-card">
+          <div class="panel-card sunset-menu">
             <div class="panel-header">
-              <h2 id="chapterPanelTitle">Select Chapter</h2>
+              <div>
+                <h2 id="chapterPanelTitle">Sunset Chapter Menu</h2>
+                <p class="panel-caption">Dawn to dusk progression · Use arrows / 1–5 or click any unlocked chapter to enter directly.</p>
+              </div>
               <button type="button" class="panel-close" data-close-panel="chapterPanel" aria-label="Close chapter panel">×</button>
             </div>
-            <p class="panel-caption">Chapters unlock in order. Selecting a chapter enters gameplay directly.</p>
-            <div class="chapter-grid" id="chapterGrid"></div>
+            <div class="dawn-dusk-bar" aria-hidden="true">
+              <span>Dawn</span>
+              <span>Morning</span>
+              <span>Midday</span>
+              <span>Dusk</span>
+              <span>Eclipse</span>
+            </div>
+            <div class="chapter-grid" id="chapterGrid" role="listbox" aria-label="Chapters"></div>
+            <div class="panel-footer">
+              <div class="menu-records-summary" id="chapterRecordsSummary"></div>
+              <button type="button" class="gold-btn gold-btn--danger" id="btnResetRecords" title="Reset saved records (requires confirmation within 3.5s)">
+                <span class="btn-label" id="resetRecordsLabel">Reset Records</span>
+              </button>
+            </div>
           </div>
         </section>
 
