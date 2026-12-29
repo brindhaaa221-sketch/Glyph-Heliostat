@@ -57,7 +57,7 @@
       title: 'First Light',
       summary: '2 mirrors, 2 stationary glyphs at dawn',
       duration: 60,
-      parSeconds: 35,
+      parSeconds: 15,
       chargeRate: GLYPH_CHARGE_PER_BEAM,
       decayRate: 0,
       sunArc: Object.freeze({ startX: 250, endX: 1030, apexY: 122, horizonDrop: 58 }),
@@ -356,6 +356,7 @@
     outcomeStars: document.getElementById('outcomeStars'),
     outcomeSubtitle: document.getElementById('outcomeSubtitle'),
     outcomeMetrics: document.getElementById('outcomeMetrics'),
+    outcomeReturnBtn: document.getElementById('outcomeReturnBtn'),
     outcomeChaptersBtn: document.getElementById('outcomeChaptersBtn'),
     outcomeRetryBtn: document.getElementById('outcomeRetryBtn'),
     outcomeNextBtn: document.getElementById('outcomeNextBtn')
@@ -479,6 +480,7 @@
         sunLock: {
           available: level.charms.includes('sunLock'),
           active: false,
+          used: false,
           remaining: 0,
           cooldown: 0,
           duration: CHARMS.sunLock.duration,
@@ -487,6 +489,7 @@
         skyWard: {
           available: level.charms.includes('skyWard'),
           active: false,
+          used: false,
           remaining: 0,
           cooldown: 0,
           duration: CHARMS.skyWard.duration,
@@ -506,6 +509,7 @@
       heartCharge: 0,
       score: 0,
       stars: 0,
+      unusedCharms: 0,
       loseReason: '',
       loseDetail: '',
       isFinalVictory: false
@@ -720,12 +724,12 @@
         ? 'All five temples blaze with light. The eclipse has passed.'
         : `${level.title} awakened in ${rt.timeElapsed.toFixed(1)}s (Par ${level.parSeconds}s).`;
       ui.outcomeMetrics.innerHTML =
-        `<div class="metric-box"><span class="metric-box__label">Points</span><span class="metric-box__value">${rt.score}</span></div>` +
+        `<div class="metric-box"><span class="metric-box__label">Score</span><span class="metric-box__value">${rt.score}</span></div>` +
         `<div class="metric-box"><span class="metric-box__label">Time</span><span class="metric-box__value">${rt.timeElapsed.toFixed(1)}s</span></div>` +
         `<div class="metric-box"><span class="metric-box__label">Par</span><span class="metric-box__value">${level.parSeconds}s</span></div>` +
-        `<div class="metric-box"><span class="metric-box__label">Charge</span><span class="metric-box__value">100%</span></div>`;
+        `<div class="metric-box"><span class="metric-box__label">Unused Charms</span><span class="metric-box__value">${rt.unusedCharms}</span></div>`;
       if (ui.outcomeNextBtn) {
-        const nextLabel = rt.chapterIndex < LEVELS.length - 1 ? 'Next Chapter' : 'Play Again';
+        const nextLabel = rt.chapterIndex < LEVELS.length - 1 ? 'Next' : 'Play Again';
         ui.outcomeNextBtn.innerHTML = `<span class="btn-label">${nextLabel}</span><kbd>Enter</kbd>`;
       }
     } else {
@@ -802,13 +806,17 @@
 
     const stars = rt.timeElapsed <= level.parSeconds
       ? 3
-      : rt.timeElapsed <= level.parSeconds * 1.35
+      : rt.timeElapsed <= 1.6 * level.parSeconds
         ? 2
         : 1;
-    const parBonus = rt.timeElapsed <= level.parSeconds ? 300 : 0;
-    const score = 1000 * level.id + Math.round(rt.timeLeft * 25) + stars * 250 + parBonus;
+    const unusedCharms = level.charms.reduce(
+      (count, key) => count + (rt.charms[key] && !rt.charms[key].used ? 1 : 0),
+      0
+    );
+    const score = Math.max(100, Math.round(1000 + 200 * unusedCharms + 10 * rt.timeLeft));
 
     rt.stars = stars;
+    rt.unusedCharms = unusedCharms;
     rt.score = score;
     rt.isFinalVictory = level.id === LEVELS.length;
 
@@ -875,6 +883,15 @@
 
   function restartChapter() {
     loadChapter(state.selectedChapterIndex, STATES.PLAY);
+  }
+
+  function returnToMenu() {
+    closePanels();
+    state.mode = STATES.MENU;
+    state.paused = false;
+    state.keysHeld.clear();
+    playTone(392, 0.08, 'sine', 0.035);
+    updateStatusUI();
   }
 
   function togglePause() {
@@ -961,6 +978,7 @@
     if (!charm.available || charm.active || charm.cooldown > 0) return false;
 
     charm.active = true;
+    charm.used = true;
     charm.remaining = charm.duration;
     // Lock each mirror's current outgoing angle so heliostat tracks the moving sun.
     for (const m of state.runtime.mirrors) {
@@ -977,6 +995,7 @@
     if (!charm.available || charm.active || charm.cooldown > 0) return false;
 
     charm.active = true;
+    charm.used = true;
     charm.remaining = charm.duration;
     spawnRipple(state.runtime.sun.x, state.runtime.sun.y, 'teal', 120);
     playTone(622.25, 0.14, 'sine', 0.05);
@@ -1366,6 +1385,7 @@
   if (ui.btnTheme) ui.btnTheme.addEventListener('click', toggleTheme);
   if (ui.resultsRetryBtn) ui.resultsRetryBtn.addEventListener('click', restartChapter);
   if (ui.resultsNextBtn) ui.resultsNextBtn.addEventListener('click', startOrAdvance);
+  if (ui.outcomeReturnBtn) ui.outcomeReturnBtn.addEventListener('click', returnToMenu);
   if (ui.outcomeChaptersBtn) ui.outcomeChaptersBtn.addEventListener('click', () => togglePanel('chapterPanel'));
   if (ui.outcomeRetryBtn) ui.outcomeRetryBtn.addEventListener('click', restartChapter);
   if (ui.outcomeNextBtn) ui.outcomeNextBtn.addEventListener('click', startOrAdvance);
@@ -3240,6 +3260,7 @@
       totalCharge: state.runtime.totalCharge,
       score: state.runtime.score,
       stars: state.runtime.stars,
+      unusedCharms: state.runtime.unusedCharms,
       loseReason: state.runtime.loseReason,
       loseDetail: state.runtime.loseDetail,
       sunLockActive: state.runtime.charms.sunLock.active,
