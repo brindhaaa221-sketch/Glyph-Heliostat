@@ -505,11 +505,10 @@
 
   function computeSunPosition(level, progress) {
     const p = clamp(progress, 0, 1);
-    const arc = level.sunArc;
-    const x = arc.startX + (arc.endX - arc.startX) * p;
-    const centered = p * 2 - 1;
-    const y = arc.apexY + centered * centered * arc.horizonDrop;
-    return { x, y };
+    return {
+      x: 120 + 1040 * p,
+      y: 340 - 250 * Math.sin(Math.PI * p)
+    };
   }
 
   const savedTheme = safeReadStorage(THEME_STORAGE_KEY, 'dark');
@@ -972,7 +971,12 @@
       m.cloudBlocked = blocked;
       m.sunIntensity = clamp((blocked ? 0.14 : 1) * rt.sun.lightLevel, 0.08, 1);
 
-      const refl = { x: Math.cos(m.outAngle), y: Math.sin(m.outAngle) };
+      const incoming = normalizeVec(m.x - rt.sun.x, m.y - rt.sun.y);
+      const normalVec = { x: Math.cos(m.normalAngle), y: Math.sin(m.normalAngle) };
+      // Physically compute outgoing direction via Law of Reflection: R = I - 2(I·N)N
+      const refl = reflectDir(incoming.x, incoming.y, normalVec.x, normalVec.y);
+      m.incomingDir = incoming;
+      m.normalVec = normalVec;
       m.reflectedDir = refl;
 
       // Cast outgoing ray and stop at the NEAREST UNAWAKENED glyph hit.
@@ -2246,24 +2250,122 @@
     ctx.restore();
   }
 
+  function drawSolarArcGuide(rt) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 228, 152, 0.16)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 9]);
+    ctx.beginPath();
+    const steps = 48;
+    for (let i = 0; i <= steps; i++) {
+      const p = i / steps;
+      const x = 120 + 1040 * p;
+      const y = 340 - 250 * Math.sin(Math.PI * p);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Faint horizon anchor ticks at dawn (p=0) and sunset (p=1).
+    ctx.fillStyle = 'rgba(255, 224, 148, 0.28)';
+    ctx.beginPath();
+    ctx.arc(120, 340, 3.5, 0, Math.PI * 2);
+    ctx.arc(1160, 340, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawBeam(x1, y1, x2, y2, intensity, isReflected) {
+    const t = state.menuElapsed + state.runtime.timeElapsed;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return;
+
     ctx.save();
     ctx.lineCap = 'round';
-    ctx.globalAlpha = clamp(intensity, 0.14, 1);
+    const power = clamp(intensity, 0.14, 1);
 
-    ctx.strokeStyle = isReflected ? 'rgba(255, 224, 128, 0.34)' : 'rgba(255, 232, 152, 0.20)';
-    ctx.lineWidth = isReflected ? 16 : 12;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+    if (isReflected) {
+      // Wide warm amber outer bloom.
+      ctx.globalAlpha = power * 0.22;
+      ctx.strokeStyle = '#e89d32';
+      ctx.lineWidth = 28;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
 
-    ctx.strokeStyle = isReflected ? '#fff6cc' : '#ffea9e';
-    ctx.lineWidth = isReflected ? 4.5 : 3;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+      // Golden luminous halo.
+      ctx.globalAlpha = power * 0.44;
+      ctx.strokeStyle = '#ffe082';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Bright cream inner shaft.
+      ctx.globalAlpha = power * 0.88;
+      ctx.strokeStyle = '#fff3b8';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Incandescent white-gold center filament.
+      ctx.globalAlpha = power;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Animated traveling light motes gliding along the outgoing beam.
+      const moteCount = Math.max(2, Math.min(6, Math.floor(len / 110)));
+      for (let i = 0; i < moteCount; i++) {
+        const p = (t * 0.9 + i / moteCount) % 1;
+        const mx = x1 + dx * p;
+        const my = y1 + dy * p;
+        ctx.globalAlpha = power * 0.72 * Math.sin(p * Math.PI);
+        ctx.fillStyle = '#fffce0';
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Soft incoming volumetric sunlight shaft.
+      const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+      grad.addColorStop(0.0, `rgba(255, 246, 200, ${0.42 * power})`);
+      grad.addColorStop(0.65, `rgba(255, 224, 138, ${0.22 * power})`);
+      grad.addColorStop(1.0, `rgba(255, 232, 158, ${0.34 * power})`);
+
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 22;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.globalAlpha = power * 0.56;
+      ctx.strokeStyle = '#ffe99e';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.globalAlpha = power * 0.85;
+      ctx.strokeStyle = '#fff9d9';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
 
     ctx.restore();
   }
@@ -2555,6 +2657,26 @@
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
+    // Physical mirror normal indicator on the selected mirror (bisects incoming & outgoing rays).
+    if (selected) {
+      const nx = Math.cos(m.normalAngle);
+      const ny = Math.sin(m.normalAngle);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(124, 230, 215, 0.72)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(m.x, m.y);
+      ctx.lineTo(m.x + nx * 38, m.y + ny * 38);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#7ce6d7';
+      ctx.beginPath();
+      ctx.arc(m.x + nx * 38, m.y + ny * 38, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     // Index badge medallion on the pedestal face.
     const badgeY = baseY - 12;
     ctx.fillStyle = selected ? '#f2c46d' : '#3a2412';
@@ -2819,14 +2941,27 @@
     } else {
       const crystalGlow = clamp(rt.heartCharge * 0.7 + (rt.awakenedCount / Math.max(1, rt.glyphs.length)) * 0.3, 0, 1);
       drawSky(pal, rt.sun.x, rt.sun.y, rt.sun.eclipseFactor, rt.sun.progress);
+      drawSolarArcGuide(rt);
       drawStaticLayer(pal, state.theme);
       drawDynamicTempleAndPool(rt.sun.x, crystalGlow);
 
-      // Incoming & reflected beams (with crisp impact flare when stopped on an unawakened glyph).
+      // Incoming sunlight shafts & glowing physically reflected outgoing beams.
       for (const m of rt.mirrors) {
-        drawBeam(rt.sun.x, rt.sun.y, m.x, m.y, m.sunIntensity * 0.65, false);
+        drawBeam(rt.sun.x, rt.sun.y, m.x, m.y, m.sunIntensity, false);
         if (m.hitPoint) {
           drawBeam(m.x, m.y, m.hitPoint.x, m.hitPoint.y, m.sunIntensity, true);
+
+          // Mirror surface catch glint where sunlight reflects.
+          ctx.save();
+          const glint = ctx.createRadialGradient(m.x, m.y, 1, m.x, m.y, 20);
+          glint.addColorStop(0, `rgba(255, 252, 224, ${0.78 * m.sunIntensity})`);
+          glint.addColorStop(1, 'rgba(255, 214, 118, 0)');
+          ctx.fillStyle = glint;
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, 20, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
           if (m.hitGlyphIndex >= 0) {
             ctx.save();
             const flare = ctx.createRadialGradient(m.hitPoint.x, m.hitPoint.y, 2, m.hitPoint.x, m.hitPoint.y, 26);
@@ -2923,11 +3058,14 @@
       theme: staticCache.theme,
       rebuilds: staticCache.rebuilds
     }),
+    computeSunArc: (p) => computeSunPosition(LEVELS[0], p),
     getRuntimeSnapshot: () => ({
       chapterId: state.runtime.chapterId,
       tickCount: state.runtime.tickCount,
       timeElapsed: state.runtime.timeElapsed,
       timeLeft: state.runtime.timeLeft,
+      sunX: state.runtime.sun.x,
+      sunY: state.runtime.sun.y,
       mirrors: state.runtime.mirrors.length,
       glyphs: state.runtime.glyphs.length,
       awakenedCount: state.runtime.awakenedCount,
@@ -2938,7 +3076,12 @@
       skyWardActive: state.runtime.charms.skyWard.active,
       ripplesCount: state.runtime.ripples.length,
       mirrorOutDegs: state.runtime.mirrors.map((m) => (m.outAngle * 180) / Math.PI),
-      mirrorHitGlyphs: state.runtime.mirrors.map((m) => m.hitGlyphIndex)
+      mirrorHitGlyphs: state.runtime.mirrors.map((m) => m.hitGlyphIndex),
+      mirrorOptics: state.runtime.mirrors.map((m) => ({
+        incoming: m.incomingDir || null,
+        normal: m.normalVec || null,
+        reflected: m.reflectedDir || null
+      }))
     })
   });
 
