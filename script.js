@@ -8,6 +8,13 @@
   const MAX_FRAME_DT = 0.1;
   const MAX_STEPS_PER_FRAME = 5;
   const MIRROR_PIVOT_HEIGHT = 78;
+  const MIRROR_TOUCH_RADIUS = 68;
+  const MIN_OUT_DEG = -172;
+  const MAX_OUT_DEG = -8;
+  const MIN_OUT_ANGLE = (MIN_OUT_DEG * Math.PI) / 180;
+  const MAX_OUT_ANGLE = (MAX_OUT_DEG * Math.PI) / 180;
+  const MIRROR_CENTER_DEG = -90;
+  const MIRROR_SPREAD_DEG = 25;
   const GLYPH_RADIUS = 36;
 
   const GAME_TITLE = 'GLYPH HELIOSTAT';
@@ -60,8 +67,8 @@
         Object.freeze({ x: 935, y: 524, initialNormalDeg: -78 })
       ]),
       glyphs: Object.freeze([
-        Object.freeze({ x: 240, y: 225, radius: GLYPH_RADIUS, ampX: 0, ampY: 0, speed: 0, phase: 0, symbol: 'sun' }),
-        Object.freeze({ x: 1040, y: 225, radius: GLYPH_RADIUS, ampX: 0, ampY: 0, speed: 0, phase: 0, symbol: 'eye' })
+        Object.freeze({ x: 198, y: 212, radius: GLYPH_RADIUS, ampX: 0, ampY: 0, speed: 0, phase: 0, symbol: 'sun' }),
+        Object.freeze({ x: 1082, y: 212, radius: GLYPH_RADIUS, ampX: 0, ampY: 0, speed: 0, phase: 0, symbol: 'eye' })
       ])
     }),
     Object.freeze({
@@ -351,23 +358,56 @@
     outcomeNextBtn: document.getElementById('outcomeNextBtn')
   };
 
+  function clampOutgoingAngle(rad) {
+    const deg = (normalizeAngle(rad) * 180) / Math.PI;
+    if (deg >= MIN_OUT_DEG && deg <= MAX_OUT_DEG) {
+      return (deg * Math.PI) / 180;
+    }
+    if (deg < MIN_OUT_DEG || deg > 90) {
+      return MIN_OUT_ANGLE;
+    }
+    return MAX_OUT_ANGLE;
+  }
+
+  function updateMirrorNormalFromOutAngle(mirror, sunX, sunY) {
+    const sunVec = normalizeVec(sunX - mirror.x, sunY - mirror.y);
+    const outVec = { x: Math.cos(mirror.outAngle), y: Math.sin(mirror.outAngle) };
+    let bx = sunVec.x + outVec.x;
+    let by = sunVec.y + outVec.y;
+    if (Math.hypot(bx, by) < 0.01) {
+      bx = -sunVec.y;
+      by = sunVec.x;
+    }
+    const n = normalizeVec(bx, by);
+    mirror.normalAngle = Math.atan2(n.y, n.x);
+  }
+
   function buildRuntimeState(chapterIndex) {
     const level = LEVELS[clamp(chapterIndex, 0, LEVELS.length - 1)];
     const startSun = computeSunPosition(level, 0);
+    const mirrorCount = level.mirrors.length;
 
-    const mirrors = level.mirrors.map((m, idx) => ({
-      index: idx,
-      x: m.x,
-      y: m.y,
-      width: 68,
-      normalAngle: (m.initialNormalDeg * Math.PI) / 180,
-      lockedOutAngle: null,
-      cloudBlocked: false,
-      sunIntensity: 1,
-      reflectedDir: { x: 0, y: -1 },
-      hitPoint: null,
-      hitGlyphIndex: -1
-    }));
+    const mirrors = level.mirrors.map((m, idx) => {
+      // Start symmetrically around -90° with a 25° spread.
+      const startDeg = MIRROR_CENTER_DEG + (idx - (mirrorCount - 1) / 2) * MIRROR_SPREAD_DEG;
+      const outAngle = clampOutgoingAngle((startDeg * Math.PI) / 180);
+      const mirror = {
+        index: idx,
+        x: m.x,
+        y: m.y,
+        width: 68,
+        outAngle,
+        normalAngle: outAngle,
+        lockedOutAngle: outAngle,
+        cloudBlocked: false,
+        sunIntensity: 1,
+        reflectedDir: { x: Math.cos(outAngle), y: Math.sin(outAngle) },
+        hitPoint: null,
+        hitGlyphIndex: -1
+      };
+      updateMirrorNormalFromOutAngle(mirror, startSun.x, startSun.y);
+      return mirror;
+    });
 
     const glyphs = level.glyphs.map((g, idx) => ({
       index: idx,
@@ -452,6 +492,8 @@
       glyphs,
       clouds,
       dust,
+      ripples: [],
+      hoverPoint: null,
       totalCharge: 0,
       awakenedCount: 0,
       heartCharge: 0,
@@ -842,6 +884,23 @@
     playTone(state.theme === 'light' ? 698.46 : 392.0, 0.07, 'sine', 0.035);
   }
 
+  function spawnRipple(x, y, color = 'gold', maxRadius = 68) {
+    const rt = state.runtime;
+    if (!rt.ripples) return;
+    rt.ripples.push({
+      x,
+      y,
+      radius: 10,
+      maxRadius,
+      life: 0,
+      duration: 0.55,
+      color
+    });
+    if (rt.ripples.length > 18) {
+      rt.ripples.shift();
+    }
+  }
+
   function activateSunLock() {
     if (state.mode !== STATES.PLAY || state.paused || state.openPanel) return false;
     const charm = state.runtime.charms.sunLock;
@@ -849,9 +908,10 @@
 
     charm.active = true;
     charm.remaining = charm.duration;
-    // Lock each mirror's current outgoing reflected angle so heliostat tracks the moving sun.
+    // Lock each mirror's current outgoing angle so heliostat tracks the moving sun.
     for (const m of state.runtime.mirrors) {
-      m.lockedOutAngle = Math.atan2(m.reflectedDir.y, m.reflectedDir.x);
+      m.lockedOutAngle = clampOutgoingAngle(m.outAngle);
+      spawnRipple(m.x, m.y, 'gold', 76);
     }
     playTone(740, 0.12, 'triangle', 0.05);
     return true;
@@ -864,6 +924,7 @@
 
     charm.active = true;
     charm.remaining = charm.duration;
+    spawnRipple(state.runtime.sun.x, state.runtime.sun.y, 'teal', 120);
     playTone(622.25, 0.14, 'sine', 0.05);
     return true;
   }
@@ -873,17 +934,10 @@
     const mirror = rt.mirrors[mirrorIndex];
     if (!mirror) return;
 
-    const sunVec = normalizeVec(rt.sun.x - mirror.x, rt.sun.y - mirror.y);
-    const outVec = normalizeVec(targetX - mirror.x, targetY - mirror.y);
-    let bisectorX = sunVec.x + outVec.x;
-    let bisectorY = sunVec.y + outVec.y;
-    if (Math.hypot(bisectorX, bisectorY) < 0.01) {
-      bisectorX = -sunVec.y;
-      bisectorY = sunVec.x;
-    }
-    const n = normalizeVec(bisectorX, bisectorY);
-    mirror.normalAngle = Math.atan2(n.y, n.x);
-    mirror.lockedOutAngle = Math.atan2(outVec.y, outVec.x);
+    const rawOutAngle = Math.atan2(targetY - mirror.y, targetX - mirror.x);
+    mirror.outAngle = clampOutgoingAngle(rawOutAngle);
+    mirror.lockedOutAngle = mirror.outAngle;
+    updateMirrorNormalFromOutAngle(mirror, rt.sun.x, rt.sun.y);
   }
 
   /* ----------------------- Fixed 60 Hz Simulation ----------------------- */
@@ -897,19 +951,13 @@
     }
 
     for (const m of rt.mirrors) {
-      const incoming = normalizeVec(m.x - rt.sun.x, m.y - rt.sun.y);
-
-      // Sun Lock keeps reflected beam aligned to lockedOutAngle as the sun moves.
+      // Keep outgoing angle clamped cleanly to [-172°, -8°].
       if (rt.charms.sunLock.active && m.lockedOutAngle !== null) {
-        const sunVec = { x: -incoming.x, y: -incoming.y };
-        const outVec = { x: Math.cos(m.lockedOutAngle), y: Math.sin(m.lockedOutAngle) };
-        const bx = sunVec.x + outVec.x;
-        const by = sunVec.y + outVec.y;
-        if (Math.hypot(bx, by) > 0.01) {
-          const n = normalizeVec(bx, by);
-          m.normalAngle = Math.atan2(n.y, n.x);
-        }
+        m.outAngle = clampOutgoingAngle(m.lockedOutAngle);
+      } else {
+        m.outAngle = clampOutgoingAngle(m.outAngle);
       }
+      updateMirrorNormalFromOutAngle(m, rt.sun.x, rt.sun.y);
 
       // Check cloud obstruction on sun-to-mirror segment.
       let blocked = false;
@@ -924,15 +972,14 @@
       m.cloudBlocked = blocked;
       m.sunIntensity = clamp((blocked ? 0.14 : 1) * rt.sun.lightLevel, 0.08, 1);
 
-      const nx = Math.cos(m.normalAngle);
-      const ny = Math.sin(m.normalAngle);
-      const refl = reflectDir(incoming.x, incoming.y, nx, ny);
+      const refl = { x: Math.cos(m.outAngle), y: Math.sin(m.outAngle) };
       m.reflectedDir = refl;
 
-      // Cast reflected ray against glyphstones.
+      // Cast outgoing ray and stop at the NEAREST UNAWAKENED glyph hit.
       let bestDist = 1480;
       let hitIdx = -1;
       for (const g of rt.glyphs) {
+        if (g.awakened) continue;
         const vx = g.x - m.x;
         const vy = g.y - m.y;
         const proj = vx * refl.x + vy * refl.y;
@@ -1005,22 +1052,19 @@
       }
     }
 
-    // Keyboard rotation (A/D or ArrowLeft/ArrowRight).
+    // Keyboard rotation (A/D or ArrowLeft/ArrowRight) clamped to [-172°, -8°].
     const rotLeft = state.keysHeld.has('a') || state.keysHeld.has('arrowleft');
     const rotRight = state.keysHeld.has('d') || state.keysHeld.has('arrowright');
     const selMirror = rt.mirrors[rt.selectedMirrorIndex];
     if (selMirror && (rotLeft || rotRight)) {
       const rotSpeed = 1.65;
       const dir = (rotRight ? 1 : 0) - (rotLeft ? 1 : 0);
-      selMirror.normalAngle = normalizeAngle(selMirror.normalAngle + dir * rotSpeed * dt);
-      if (rt.charms.sunLock.active) {
-        const incoming = normalizeVec(selMirror.x - rt.sun.x, selMirror.y - rt.sun.y);
-        const refl = reflectDir(incoming.x, incoming.y, Math.cos(selMirror.normalAngle), Math.sin(selMirror.normalAngle));
-        selMirror.lockedOutAngle = Math.atan2(refl.y, refl.x);
-      }
+      selMirror.outAngle = clampOutgoingAngle(selMirror.outAngle + dir * rotSpeed * dt);
+      selMirror.lockedOutAngle = selMirror.outAngle;
+      updateMirrorNormalFromOutAngle(selMirror, rt.sun.x, rt.sun.y);
     }
 
-    // Wind & haboob disturbance.
+    // Wind & haboob disturbance gently nudges outgoing beam angle (shielded by Sky Ward).
     if (level.wind.enabled) {
       rt.wind.gustPhase += (dt * Math.PI * 2) / Math.max(1, level.wind.gustPeriod);
       const gust = Math.max(0, Math.sin(rt.wind.gustPhase));
@@ -1030,7 +1074,11 @@
       if (!rt.charms.skyWard.active) {
         rt.mirrors.forEach((m, i) => {
           const drift = Math.sin(rt.timeElapsed * 1.3 + i * 2.1) * strength;
-          m.normalAngle = normalizeAngle(m.normalAngle + drift * dt);
+          m.outAngle = clampOutgoingAngle(m.outAngle + drift * dt);
+          if (rt.charms.sunLock.active) {
+            m.lockedOutAngle = m.outAngle;
+          }
+          updateMirrorNormalFromOutAngle(m, rt.sun.x, rt.sun.y);
         });
       }
 
@@ -1075,6 +1123,7 @@
         g.charge = clamp(g.charge + gain, 0, 1);
         if (g.charge >= 1 && !g.awakened) {
           g.awakened = true;
+          spawnRipple(g.x, g.y, 'gold', 92);
           playTone(659.25 + awakened * 65, 0.14, 'triangle', 0.045);
         }
       } else if (level.decayRate > 0 && !g.awakened) {
@@ -1088,6 +1137,17 @@
     rt.awakenedCount = awakened;
     rt.totalCharge = rt.glyphs.length > 0 ? chargeSum / rt.glyphs.length : 0;
     rt.heartCharge = rt.totalCharge;
+
+    // Update expanding tap/aim/awaken ripples.
+    for (let i = rt.ripples.length - 1; i >= 0; i--) {
+      const rp = rt.ripples[i];
+      rp.life += dt;
+      const p = clamp(rp.life / rp.duration, 0, 1);
+      rp.radius = 10 + (rp.maxRadius - 10) * (1 - (1 - p) * (1 - p));
+      if (rp.life >= rp.duration) {
+        rt.ripples.splice(i, 1);
+      }
+    }
 
     if (awakened === rt.glyphs.length && rt.glyphs.length > 0) {
       enterResultState();
@@ -1120,7 +1180,7 @@
     };
   }
 
-  function findMirrorNear(x, y, maxDist = 48) {
+  function findMirrorNear(x, y, maxDist = MIRROR_TOUCH_RADIUS) {
     let best = -1;
     let bestD = maxDist;
     for (const m of state.runtime.mirrors) {
@@ -1137,23 +1197,33 @@
     canvas.addEventListener('pointerdown', (e) => {
       if (state.mode !== STATES.PLAY || state.paused || state.openPanel) return;
       const pt = getCanvasCoords(e.clientX, e.clientY);
-      const hitMirror = findMirrorNear(pt.x, pt.y, 52);
+      const hitMirror = findMirrorNear(pt.x, pt.y, MIRROR_TOUCH_RADIUS);
       if (hitMirror >= 0) {
         state.runtime.selectedMirrorIndex = hitMirror;
         state.runtime.isAiming = true;
-        state.runtime.aimTarget = null;
+        state.runtime.aimTarget = pt;
+        state.runtime.hoverPoint = pt;
+        const m = state.runtime.mirrors[hitMirror];
+        spawnRipple(m.x, m.y, 'gold', 76);
         playTone(480, 0.05, 'sine', 0.03);
       } else {
-        // Clicking/tapping anywhere else aims the currently selected mirror toward that point.
+        // Clicking/tapping anywhere else aims the currently selected mirror's outgoing beam there.
         aimMirrorAtPoint(state.runtime.selectedMirrorIndex, pt.x, pt.y);
         state.runtime.isAiming = true;
         state.runtime.aimTarget = pt;
+        state.runtime.hoverPoint = pt;
+        const hitsGlyph = state.runtime.glyphs.some(
+          (g) => !g.awakened && Math.hypot(g.x - pt.x, g.y - pt.y) <= g.radius + 14
+        );
+        spawnRipple(pt.x, pt.y, hitsGlyph ? 'teal' : 'gold', hitsGlyph ? 64 : 52);
       }
     });
 
     canvas.addEventListener('pointermove', (e) => {
-      if (state.mode !== STATES.PLAY || state.paused || state.openPanel || !state.runtime.isAiming) return;
+      if (state.mode !== STATES.PLAY || state.paused || state.openPanel) return;
       const pt = getCanvasCoords(e.clientX, e.clientY);
+      state.runtime.hoverPoint = pt;
+      if (!state.runtime.isAiming) return;
       aimMirrorAtPoint(state.runtime.selectedMirrorIndex, pt.x, pt.y);
       state.runtime.aimTarget = pt;
     });
@@ -1164,6 +1234,10 @@
     };
     canvas.addEventListener('pointerup', stopAim);
     canvas.addEventListener('pointercancel', stopAim);
+    canvas.addEventListener('pointerleave', () => {
+      stopAim();
+      state.runtime.hoverPoint = null;
+    });
   }
 
   /* ----------------------- UI & Keyboard Wiring ----------------------- */
@@ -2408,13 +2482,41 @@
     ctx.arc(m.x, m.y + 2, 16, 0.12 * Math.PI, 0.88 * Math.PI);
     ctx.stroke();
 
-    // Soft pivot selection ring around mirror head.
+    // Pulsing selection ring + rotating dashed halo + touch hit area ring on selected mirror.
     if (selected) {
-      ctx.strokeStyle = 'rgba(255, 230, 163, 0.82)';
-      ctx.lineWidth = 2;
+      const t = state.menuElapsed + state.runtime.timeElapsed;
+      const pulse = 1 + Math.sin(t * 4.2) * 0.04;
+
+      // Subtle touch hit area ring (r = MIRROR_TOUCH_RADIUS = 68).
+      if (state.runtime.isAiming) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(124, 230, 215, 0.24)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, MIRROR_TOUCH_RADIUS, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Inner solid golden selection ring.
+      ctx.strokeStyle = 'rgba(255, 230, 163, 0.88)';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(m.x, m.y, 44, 0, Math.PI * 2);
+      ctx.arc(m.x, m.y, 44 * pulse, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Rotating dashed outer selection halo.
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(t * 0.65);
+      ctx.strokeStyle = 'rgba(255, 240, 192, 0.58)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([7, 7]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 53, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Mirror blade rotated perpendicular to its normal.
@@ -2468,6 +2570,88 @@
     ctx.textBaseline = 'middle';
     ctx.fillStyle = selected ? '#2a1809' : '#fdf1d6';
     ctx.fillText(String(m.index + 1), m.x, badgeY + 0.5);
+
+    ctx.restore();
+  }
+
+  function drawRipples(rt) {
+    if (!rt.ripples || !rt.ripples.length) return;
+    ctx.save();
+    for (const rp of rt.ripples) {
+      const p = clamp(rp.life / rp.duration, 0, 1);
+      const alpha = (1 - p) * 0.78;
+      if (alpha <= 0.01) continue;
+      ctx.strokeStyle = rp.color === 'teal'
+        ? `rgba(124, 230, 215, ${alpha})`
+        : `rgba(255, 230, 152, ${alpha})`;
+      ctx.lineWidth = 2.6 * (1 - p * 0.6);
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rp.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCrosshair(rt) {
+    if (state.mode !== STATES.PLAY || state.paused || state.openPanel) return;
+    const pt = rt.isAiming ? rt.aimTarget : rt.hoverPoint;
+    if (!pt) return;
+
+    const sel = rt.mirrors[rt.selectedMirrorIndex];
+    const overGlyph = rt.glyphs.some(
+      (g) => !g.awakened && Math.hypot(g.x - pt.x, g.y - pt.y) <= g.radius + 14
+    );
+    const color = overGlyph ? 'rgba(124, 230, 215, 0.94)' : 'rgba(255, 234, 168, 0.86)';
+
+    ctx.save();
+    // Subtle guide line from selected mirror while dragging.
+    if (sel && rt.isAiming) {
+      ctx.strokeStyle = overGlyph ? 'rgba(124, 230, 215, 0.34)' : 'rgba(255, 234, 168, 0.28)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(sel.x, sel.y);
+      ctx.lineTo(sel.x + Math.cos(sel.outAngle) * Math.hypot(pt.x - sel.x, pt.y - sel.y), sel.y + Math.sin(sel.outAngle) * Math.hypot(pt.x - sel.x, pt.y - sel.y));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Crisp circular crosshair reticle.
+    const r = rt.isAiming ? 15 : 12;
+    const arm = 7;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(pt.x - r - arm, pt.y);
+    ctx.lineTo(pt.x - r + 4, pt.y);
+    ctx.moveTo(pt.x + r - 4, pt.y);
+    ctx.lineTo(pt.x + r + arm, pt.y);
+    ctx.moveTo(pt.x, pt.y - r - arm);
+    ctx.lineTo(pt.x, pt.y - r + 4);
+    ctx.moveTo(pt.x, pt.y + r - 4);
+    ctx.lineTo(pt.x, pt.y + r + arm);
+    ctx.stroke();
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Compact degree readout beside crosshair when actively dragging.
+    if (sel && rt.isAiming) {
+      const deg = Math.round((sel.outAngle * 180) / Math.PI);
+      ctx.font = '700 11px "Barlow", "Segoe UI", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(24, 14, 8, 0.72)';
+      ctx.fillRect(pt.x + 22, pt.y - 10, 44, 20);
+      ctx.fillStyle = color;
+      ctx.fillText(`${deg}°`, pt.x + 28, pt.y);
+    }
 
     ctx.restore();
   }
@@ -2638,11 +2822,22 @@
       drawStaticLayer(pal, state.theme);
       drawDynamicTempleAndPool(rt.sun.x, crystalGlow);
 
-      // Incoming & reflected beams.
+      // Incoming & reflected beams (with crisp impact flare when stopped on an unawakened glyph).
       for (const m of rt.mirrors) {
         drawBeam(rt.sun.x, rt.sun.y, m.x, m.y, m.sunIntensity * 0.65, false);
         if (m.hitPoint) {
           drawBeam(m.x, m.y, m.hitPoint.x, m.hitPoint.y, m.sunIntensity, true);
+          if (m.hitGlyphIndex >= 0) {
+            ctx.save();
+            const flare = ctx.createRadialGradient(m.hitPoint.x, m.hitPoint.y, 2, m.hitPoint.x, m.hitPoint.y, 26);
+            flare.addColorStop(0, `rgba(255, 250, 212, ${0.85 * m.sunIntensity})`);
+            flare.addColorStop(1, 'rgba(124, 230, 215, 0)');
+            ctx.fillStyle = flare;
+            ctx.beginPath();
+            ctx.arc(m.hitPoint.x, m.hitPoint.y, 26, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
         }
       }
 
@@ -2656,7 +2851,9 @@
         drawMirror(m, m.index === rt.selectedMirrorIndex, pal);
       }
 
+      drawRipples(rt);
       drawHeartCrystal(rt.heartCharge, rt.glyphs, rt.awakenedCount);
+      drawCrosshair(rt);
       drawPlayHUD(pal);
     }
 
@@ -2716,6 +2913,10 @@
     getFixedStepsTotal: () => state.fixedStepsTotal,
     getObeliskCount: () => OBELISKS.length,
     mirrorPivotHeight: MIRROR_PIVOT_HEIGHT,
+    mirrorTouchRadius: MIRROR_TOUCH_RADIUS,
+    minOutDeg: MIN_OUT_DEG,
+    maxOutDeg: MAX_OUT_DEG,
+    defaultSpreadDeg: MIRROR_SPREAD_DEG,
     glyphRadius: GLYPH_RADIUS,
     getStaticCacheInfo: () => ({
       active: Boolean(staticCache.canvas),
@@ -2734,7 +2935,10 @@
       score: state.runtime.score,
       stars: state.runtime.stars,
       sunLockActive: state.runtime.charms.sunLock.active,
-      skyWardActive: state.runtime.charms.skyWard.active
+      skyWardActive: state.runtime.charms.skyWard.active,
+      ripplesCount: state.runtime.ripples.length,
+      mirrorOutDegs: state.runtime.mirrors.map((m) => (m.outAngle * 180) / Math.PI),
+      mirrorHitGlyphs: state.runtime.mirrors.map((m) => m.hitGlyphIndex)
     })
   });
 
