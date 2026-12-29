@@ -39,9 +39,10 @@
     sunLock: Object.freeze({
       key: 'Q',
       name: 'Sun Lock',
-      description: 'Automatic sun tracking',
-      duration: 14,
-      cooldown: 6
+      description: 'Auto-tracks nearest aimed sleeping glyph for 8s',
+      duration: 8,
+      cooldown: 0,
+      maxUses: 1
     }),
     skyWard: Object.freeze({
       key: 'E',
@@ -485,10 +486,13 @@
           available: level.charms.includes('sunLock'),
           active: false,
           used: false,
+          usesLeft: level.charms.includes('sunLock') ? CHARMS.sunLock.maxUses : 0,
           remaining: 0,
           cooldown: 0,
           duration: CHARMS.sunLock.duration,
-          cooldownMax: CHARMS.sunLock.cooldown
+          cooldownMax: CHARMS.sunLock.cooldown,
+          trackedMirrorIndex: -1,
+          trackedGlyphIndex: -1
         },
         skyWard: {
           available: level.charms.includes('skyWard'),
@@ -976,19 +980,52 @@
     playTone(base * 1.5, 0.30, 'triangle', 0.036);
   }
 
+  function findNearestAimedSleepingGlyph(rt, mirror) {
+    if (!mirror) return null;
+    let best = null;
+    let bestDiff = Infinity;
+    for (const g of rt.glyphs) {
+      if (g.awakened) continue;
+      const targetAngle = Math.atan2(g.y - mirror.y, g.x - mirror.x);
+      const diff = Math.abs(normalizeAngle(targetAngle - mirror.outAngle));
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = g;
+      }
+    }
+    return best;
+  }
+
+  function cancelSunLock() {
+    const sl = state.runtime && state.runtime.charms ? state.runtime.charms.sunLock : null;
+    if (!sl || !sl.active) return false;
+    sl.active = false;
+    sl.remaining = 0;
+    sl.trackedMirrorIndex = -1;
+    sl.trackedGlyphIndex = -1;
+    return true;
+  }
+
   function activateSunLock() {
     if (state.mode !== STATES.PLAY || state.paused || state.openPanel) return false;
-    const charm = state.runtime.charms.sunLock;
-    if (!charm.available || charm.active || charm.cooldown > 0) return false;
+    const rt = state.runtime;
+    const charm = rt.charms.sunLock;
+    if (!charm.available || charm.active || charm.usesLeft <= 0) return false;
+
+    const mirror = rt.mirrors[rt.selectedMirrorIndex];
+    const target = findNearestAimedSleepingGlyph(rt, mirror);
+    if (!mirror || !target) return false;
 
     charm.active = true;
     charm.used = true;
+    charm.usesLeft -= 1;
     charm.remaining = charm.duration;
-    // Lock each mirror's current outgoing angle so heliostat tracks the moving sun.
-    for (const m of state.runtime.mirrors) {
-      m.lockedOutAngle = clampOutgoingAngle(m.outAngle);
-      spawnRipple(m.x, m.y, 'gold', 76);
-    }
+    charm.trackedMirrorIndex = mirror.index;
+    charm.trackedGlyphIndex = target.index;
+
+    aimMirrorAtPoint(mirror.index, target.x, target.y);
+    spawnRipple(mirror.x, mirror.y, 'gold', 76);
+    spawnRipple(target.x, target.y, 'gold', 84);
     playTone(740, 0.12, 'triangle', 0.05);
     return true;
   }
@@ -1030,11 +1067,7 @@
 
     for (const m of rt.mirrors) {
       // Keep outgoing angle clamped cleanly to [-172°, -8°].
-      if (rt.charms.sunLock.active && m.lockedOutAngle !== null) {
-        m.outAngle = clampOutgoingAngle(m.lockedOutAngle);
-      } else {
-        m.outAngle = clampOutgoingAngle(m.outAngle);
-      }
+      m.outAngle = clampOutgoingAngle(m.outAngle);
       updateMirrorNormalFromOutAngle(m, rt.sun.x, rt.sun.y);
 
       // Check cloud obstruction on sun-to-mirror segment.
@@ -1123,18 +1156,26 @@
     }
 
     // Update charms timers & cooldowns.
-    for (const key of ['sunLock', 'skyWard']) {
-      const ch = rt.charms[key];
-      if (!ch.available) continue;
-      if (ch.active) {
-        ch.remaining -= dt;
-        if (ch.remaining <= 0) {
-          ch.active = false;
-          ch.remaining = 0;
-          ch.cooldown = ch.cooldownMax;
+    const sl = rt.charms.sunLock;
+    if (sl.available && sl.active) {
+      sl.remaining -= dt;
+      const tracked = rt.glyphs[sl.trackedGlyphIndex];
+      if (!tracked || tracked.awakened || sl.remaining <= 0) {
+        cancelSunLock();
+      }
+    }
+
+    const sw = rt.charms.skyWard;
+    if (sw.available) {
+      if (sw.active) {
+        sw.remaining -= dt;
+        if (sw.remaining <= 0) {
+          sw.active = false;
+          sw.remaining = 0;
+          sw.cooldown = sw.cooldownMax;
         }
-      } else if (ch.cooldown > 0) {
-        ch.cooldown = Math.max(0, ch.cooldown - dt);
+      } else if (sw.cooldown > 0) {
+        sw.cooldown = Math.max(0, sw.cooldown - dt);
       }
     }
 
@@ -1184,6 +1225,16 @@
         const w = rt.timeElapsed * g.speed + g.phase;
         g.x = g.baseX + Math.sin(w) * g.ampX;
         g.y = g.baseY + Math.cos(w * 1.3) * g.ampY;
+      }
+    }
+
+    // Sun Lock auto-tracks the locked sleeping glyph as it moves.
+    if (sl.active) {
+      const tracked = rt.glyphs[sl.trackedGlyphIndex];
+      if (!tracked || tracked.awakened) {
+        cancelSunLock();
+      } else {
+        aimMirrorAtPoint(sl.trackedMirrorIndex, tracked.x, tracked.y);
       }
     }
 
@@ -1240,6 +1291,13 @@
 
       if (g.awakened) awakened += 1;
       chargeSum += g.charge / GLYPH_CHARGE_MAX;
+    }
+
+    if (sl.active) {
+      const tracked = rt.glyphs[sl.trackedGlyphIndex];
+      if (!tracked || tracked.awakened) {
+        cancelSunLock();
+      }
     }
 
     rt.awakenedCount = awakened;
@@ -1336,6 +1394,7 @@
         playTone(480, 0.05, 'sine', 0.03);
       } else {
         // Clicking/tapping anywhere else aims the currently selected mirror's outgoing beam there.
+        cancelSunLock();
         aimMirrorAtPoint(state.runtime.selectedMirrorIndex, pt.x, pt.y);
         state.runtime.isAiming = true;
         state.runtime.aimTarget = pt;
@@ -1352,6 +1411,7 @@
       const pt = getCanvasCoords(e.clientX, e.clientY);
       state.runtime.hoverPoint = pt;
       if (!state.runtime.isAiming) return;
+      cancelSunLock();
       aimMirrorAtPoint(state.runtime.selectedMirrorIndex, pt.x, pt.y);
       state.runtime.aimTarget = pt;
     });
@@ -1448,6 +1508,7 @@
       event.preventDefault();
       const selMirror = state.runtime.mirrors[state.runtime.selectedMirrorIndex];
       if (selMirror) {
+        cancelSunLock();
         const dir = key === 'd' || key === 'arrowright' ? 1 : -1;
         const stepDeg = event.shiftKey ? KEY_STEP_COARSE_DEG : KEY_STEP_FINE_DEG;
         const stepRad = (stepDeg * Math.PI) / 180;
@@ -2725,6 +2786,39 @@
     ctx.fillStyle = g.awakened ? '#fff4b8' : g.lit ? '#d2fff8' : '#f3dcb0';
     ctx.fillText(g.litBeams > 1 && !g.awakened ? `${pctText} ×${g.litBeams}` : pctText, g.x, pillY + 0.5);
 
+    // Sun Lock tracking indicator around the locked glyphstone.
+    const sl = state.runtime.charms.sunLock;
+    if (sl && sl.active && sl.trackedGlyphIndex === g.index) {
+      const t = state.menuElapsed + state.runtime.timeElapsed;
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.rotate(t * 1.1);
+      ctx.strokeStyle = '#ffe588';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 15, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      ctx.save();
+      ctx.font = '700 10px "Barlow", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const tagY = g.y - r - 18;
+      ctx.fillStyle = 'rgba(40, 24, 8, 0.88)';
+      ctx.strokeStyle = '#ffe588';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(g.x - 42, tagY - 9, 84, 18, 9) : ctx.rect(g.x - 42, tagY - 9, 84, 18);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffe99e';
+      ctx.fillText(`LOCKED ${sl.remaining.toFixed(1)}s`, g.x, tagY + 0.5);
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 
@@ -3022,15 +3116,15 @@
     drawPill(477, 130, 'TIME', timeStr, rt.timeLeft < 15 ? 'rgba(226, 120, 74, 0.85)' : pal.hudBorder);
     drawPill(619, 110, 'PAR', parStr);
 
-    // Sun Lock (Q) status pill.
+    // Sun Lock (Q) status pill: shows tracked glyph & countdown, READY (1), or USED.
     const sl = rt.charms.sunLock;
     const slText = !sl.available
       ? '—'
       : sl.active
-        ? `ON ${Math.ceil(sl.remaining)}s`
-        : sl.cooldown > 0
-          ? `CD ${Math.ceil(sl.cooldown)}s`
-          : 'READY';
+        ? `G${sl.trackedGlyphIndex + 1} · ${sl.remaining.toFixed(1)}s`
+        : sl.usesLeft > 0
+          ? `READY (${sl.usesLeft})`
+          : 'USED';
     drawPill(741, 148, 'SUN LOCK [Q]', slText, sl.active ? '#ffe6a3' : pal.hudBorder);
 
     // Sky Ward (E) status pill.
@@ -3293,6 +3387,10 @@
       loseReason: state.runtime.loseReason,
       loseDetail: state.runtime.loseDetail,
       sunLockActive: state.runtime.charms.sunLock.active,
+      sunLockUsesLeft: state.runtime.charms.sunLock.usesLeft,
+      sunLockRemaining: state.runtime.charms.sunLock.remaining,
+      sunLockTrackedGlyph: state.runtime.charms.sunLock.trackedGlyphIndex,
+      sunLockTrackedMirror: state.runtime.charms.sunLock.trackedMirrorIndex,
       skyWardActive: state.runtime.charms.skyWard.active,
       ripplesCount: state.runtime.ripples.length,
       sparksCount: state.runtime.sparks.length,
