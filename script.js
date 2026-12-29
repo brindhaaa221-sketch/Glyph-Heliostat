@@ -47,8 +47,8 @@
     skyWard: Object.freeze({
       key: 'E',
       name: 'Sky Ward',
-      description: 'Shields against wind and cloud',
-      duration: 12,
+      description: 'Protects for 8s, prevents gusts, clears clouds',
+      duration: 8,
       cooldown: 0,
       maxUses: 1
     })
@@ -1239,21 +1239,29 @@
       w.gustTimer = Math.max(0, w.gustTimer - dt);
       w.shakeTimer = Math.max(0, w.shakeTimer - dt);
 
-      // 4-second advance warning before next gust.
-      const timeToGust = w.nextGustAt - rt.timeElapsed;
-      w.warningActive = timeToGust > 0 && timeToGust <= warnLead;
-      w.warningRemaining = w.warningActive ? timeToGust : 0;
-
-      // Trigger gust when scheduled time arrives.
-      if (rt.timeElapsed >= w.nextGustAt) {
-        w.gustCount += 1;
-        w.gustTimer = gustDur;
-        w.shakeTimer = rt.charms.skyWard.active ? 0 : 0.75;
+      // Trigger gust when scheduled time arrives — prevented while Sky Ward is active.
+      if (rt.charms.skyWard.active) {
+        w.gustTimer = 0;
+        w.shakeTimer = 0;
         w.warningActive = false;
         w.warningRemaining = 0;
+        if (w.nextGustAt <= rt.timeElapsed + 1.5) {
+          w.nextGustAt = rt.timeElapsed + 1.5;
+        }
+      } else {
+        // 4-second advance warning before next gust.
+        const timeToGust = w.nextGustAt - rt.timeElapsed;
+        w.warningActive = timeToGust > 0 && timeToGust <= warnLead;
+        w.warningRemaining = w.warningActive ? timeToGust : 0;
 
-        const deflections = [];
-        if (!rt.charms.skyWard.active) {
+        if (rt.timeElapsed >= w.nextGustAt) {
+          w.gustCount += 1;
+          w.gustTimer = gustDur;
+          w.shakeTimer = 0.75;
+          w.warningActive = false;
+          w.warningRemaining = 0;
+
+          const deflections = [];
           rt.mirrors.forEach((m, idx) => {
             const rMag = deterministicRand(w.gustCount * 17 + idx * 31);
             const rDir = deterministicRand(w.gustCount * 43 + idx * 19);
@@ -1269,14 +1277,11 @@
             spawnRipple(m.x, m.y, 'gold', 70);
           });
           playTone(170, 0.24, 'sawtooth', 0.032);
-        } else {
-          rt.mirrors.forEach(() => deflections.push({ requestedDeg: 0, actualDeg: 0 }));
-          playTone(540, 0.10, 'sine', 0.025);
-        }
-        w.lastDeflectionDegs = deflections;
+          w.lastDeflectionDegs = deflections;
 
-        const nextInterval = minInt + deterministicRand(w.gustCount * 59 + 7) * (maxInt - minInt);
-        w.nextGustAt += nextInterval;
+          const nextInterval = minInt + deterministicRand(w.gustCount * 59 + 7) * (maxInt - minInt);
+          w.nextGustAt += nextInterval;
+        }
       }
 
       const gustBoost = w.gustTimer > 0 ? Math.sin((w.gustTimer / gustDur) * Math.PI) : 0;
@@ -2533,19 +2538,90 @@
   }
 
   function drawClouds(rt) {
+    if (rt.charms.skyWard.active) {
+      // Clouds are cleared while Sky Ward's blue dome is active.
+      return;
+    }
     for (const c of rt.clouds) {
       ctx.save();
-      ctx.fillStyle = rt.charms.skyWard.active ? 'rgba(200, 224, 235, 0.24)' : 'rgba(62, 46, 54, 0.68)';
+      ctx.fillStyle = 'rgba(62, 46, 54, 0.68)';
       ctx.beginPath();
       ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = rt.charms.skyWard.active ? 'rgba(220, 240, 246, 0.2)' : 'rgba(92, 68, 72, 0.55)';
+      ctx.fillStyle = 'rgba(92, 68, 72, 0.55)';
       ctx.beginPath();
       ctx.ellipse(c.x - c.rx * 0.28, c.y - 10, c.rx * 0.55, c.ry * 0.72, 0, 0, Math.PI * 2);
       ctx.ellipse(c.x + c.rx * 0.26, c.y - 6, c.rx * 0.5, c.ry * 0.66, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  function drawSkyWardDome(rt) {
+    const sw = rt.charms.skyWard;
+    if (!sw || !sw.active) return;
+
+    const t = state.menuElapsed + rt.timeElapsed;
+    const cx = CANVAS_WIDTH * 0.5;
+    const cy = 626;
+    const rx = 590;
+    const ry = 430;
+    const pulse = 0.88 + Math.sin(t * 3.4) * 0.12;
+
+    ctx.save();
+
+    // Soft sky-blue dome interior wash over the temple.
+    const domeGrad = ctx.createRadialGradient(cx, cy - 160, 80, cx, cy, rx);
+    domeGrad.addColorStop(0.0, 'rgba(110, 205, 255, 0.03)');
+    domeGrad.addColorStop(0.68, 'rgba(72, 168, 255, 0.10)');
+    domeGrad.addColorStop(1.0, 'rgba(96, 198, 255, 0.26)');
+    ctx.fillStyle = domeGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle glowing blue meridian ribs.
+    ctx.strokeStyle = `rgba(130, 215, 255, ${0.18 * pulse})`;
+    ctx.lineWidth = 1.4;
+    for (const frac of [0.38, 0.68]) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx * frac, ry, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Crisp outer sky-blue dome rim.
+    ctx.strokeStyle = `rgba(112, 212, 255, ${0.84 * pulse})`;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(205, 242, 255, 0.52)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx - 5, ry - 4, 0, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    // Warded feedback pill at dome crest.
+    const pillW = 240;
+    const px = cx - pillW / 2;
+    const py = 74;
+    ctx.fillStyle = 'rgba(14, 42, 74, 0.86)';
+    ctx.strokeStyle = '#70d2ff';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(px, py, pillW, 26, 13) : ctx.rect(px, py, pillW, 26);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 12px "Barlow", "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#cdeeff';
+    ctx.fillText(`WARDED · SKY WARD ${sw.remaining.toFixed(1)}s`, cx, py + 13.5);
+
+    ctx.restore();
   }
 
   function drawWindDust(rt) {
@@ -3024,6 +3100,15 @@
     ctx.arc(m.x, m.y + 2, 16, 0.12 * Math.PI, 0.88 * Math.PI);
     ctx.stroke();
 
+    // Warded blue shield ring on each mirror when Sky Ward is active.
+    if (state.mode === STATES.PLAY && state.runtime.charms.skyWard.active) {
+      ctx.strokeStyle = 'rgba(112, 212, 255, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 36, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // Pulsing selection ring + rotating dashed halo + touch hit area ring on selected mirror.
     if (selected) {
       const t = state.menuElapsed + state.runtime.timeElapsed;
@@ -3455,6 +3540,7 @@
       drawRipples(rt);
       drawSparks(rt);
       drawHeartCrystal(rt.heartCharge, rt.glyphs, rt.awakenedCount);
+      drawSkyWardDome(rt);
       drawHaboobHazeAndWarning(rt);
       drawCrosshair(rt);
       drawPlayHUD(pal);
@@ -3559,6 +3645,8 @@
       sunLockTrackedMirror: state.runtime.charms.sunLock.trackedMirrorIndex,
       skyWardActive: state.runtime.charms.skyWard.active,
       skyWardUsesLeft: state.runtime.charms.skyWard.usesLeft,
+      skyWardRemaining: state.runtime.charms.skyWard.remaining,
+      cloudsBlockedAny: state.runtime.mirrors.some((m) => m.cloudBlocked),
       windWarningActive: state.runtime.wind.warningActive,
       windWarningRemaining: state.runtime.wind.warningRemaining,
       windGustCount: state.runtime.wind.gustCount,
