@@ -15,6 +15,8 @@
   const MAX_OUT_ANGLE = (MAX_OUT_DEG * Math.PI) / 180;
   const MIRROR_CENTER_DEG = -90;
   const MIRROR_SPREAD_DEG = 25;
+  const KEY_STEP_FINE_DEG = 2;
+  const KEY_STEP_COARSE_DEG = 6;
   const GLYPH_RADIUS = 36;
   const GLYPH_CHARGE_MAX = 100;
   const GLYPH_CHARGE_PER_BEAM = 20;
@@ -1134,17 +1136,7 @@
       }
     }
 
-    // Keyboard rotation (A/D or ArrowLeft/ArrowRight) clamped to [-172°, -8°].
-    const rotLeft = state.keysHeld.has('a') || state.keysHeld.has('arrowleft');
-    const rotRight = state.keysHeld.has('d') || state.keysHeld.has('arrowright');
-    const selMirror = rt.mirrors[rt.selectedMirrorIndex];
-    if (selMirror && (rotLeft || rotRight)) {
-      const rotSpeed = 1.65;
-      const dir = (rotRight ? 1 : 0) - (rotLeft ? 1 : 0);
-      selMirror.outAngle = clampOutgoingAngle(selMirror.outAngle + dir * rotSpeed * dt);
-      selMirror.lockedOutAngle = selMirror.outAngle;
-      updateMirrorNormalFromOutAngle(selMirror, rt.sun.x, rt.sun.y);
-    }
+    // Keyboard beam adjustment is handled in discrete 2° / 6° (Shift) steps on keydown.
 
     // Wind & haboob disturbance gently nudges outgoing beam angle (shielded by Sky Ward).
     if (level.wind.enabled) {
@@ -1427,19 +1419,39 @@
     } else if (key === 'e') {
       event.preventDefault();
       activateSkyWard();
-    } else if (event.key === 'Tab' && state.mode === STATES.PLAY && !state.openPanel) {
+    } else if (event.key === 'Tab' && state.mode === STATES.PLAY && !state.paused && !state.openPanel) {
       event.preventDefault();
       const count = state.runtime.mirrors.length;
       if (count > 0) {
         const delta = event.shiftKey ? -1 : 1;
         state.runtime.selectedMirrorIndex = (state.runtime.selectedMirrorIndex + delta + count) % count;
+        const m = state.runtime.mirrors[state.runtime.selectedMirrorIndex];
+        if (m) spawnRipple(m.x, m.y, 'gold', 64);
         playTone(460, 0.04, 'sine', 0.025);
       }
-    } else if (/^[1-9]$/.test(key) && state.mode === STATES.PLAY && !state.openPanel) {
+    } else if (/^[1-3]$/.test(key) && state.mode === STATES.PLAY && !state.paused && !state.openPanel) {
       const idx = parseInt(key, 10) - 1;
       if (idx < state.runtime.mirrors.length) {
         state.runtime.selectedMirrorIndex = idx;
+        const m = state.runtime.mirrors[idx];
+        if (m) spawnRipple(m.x, m.y, 'gold', 64);
         playTone(460 + idx * 45, 0.04, 'sine', 0.025);
+      }
+    } else if (
+      (key === 'a' || key === 'd' || key === 'arrowleft' || key === 'arrowright') &&
+      state.mode === STATES.PLAY &&
+      !state.paused &&
+      !state.openPanel
+    ) {
+      event.preventDefault();
+      const selMirror = state.runtime.mirrors[state.runtime.selectedMirrorIndex];
+      if (selMirror) {
+        const dir = key === 'd' || key === 'arrowright' ? 1 : -1;
+        const stepDeg = event.shiftKey ? KEY_STEP_COARSE_DEG : KEY_STEP_FINE_DEG;
+        const stepRad = (stepDeg * Math.PI) / 180;
+        selMirror.outAngle = clampOutgoingAngle(selMirror.outAngle + dir * stepRad);
+        selMirror.lockedOutAngle = selMirror.outAngle;
+        updateMirrorNormalFromOutAngle(selMirror, state.runtime.sun.x, state.runtime.sun.y);
       }
     }
   });
@@ -3236,6 +3248,8 @@
     minOutDeg: MIN_OUT_DEG,
     maxOutDeg: MAX_OUT_DEG,
     defaultSpreadDeg: MIRROR_SPREAD_DEG,
+    keyStepFineDeg: KEY_STEP_FINE_DEG,
+    keyStepCoarseDeg: KEY_STEP_COARSE_DEG,
     glyphRadius: GLYPH_RADIUS,
     glyphChargeMax: GLYPH_CHARGE_MAX,
     chargePerBeam: GLYPH_CHARGE_PER_BEAM,
@@ -3254,6 +3268,7 @@
       sunX: state.runtime.sun.x,
       sunY: state.runtime.sun.y,
       mirrors: state.runtime.mirrors.length,
+      selectedMirrorIndex: state.runtime.selectedMirrorIndex,
       glyphs: state.runtime.glyphs.length,
       awakenedCount: state.runtime.awakenedCount,
       allAwakenedHoldTime: state.runtime.allAwakenedHoldTime,
